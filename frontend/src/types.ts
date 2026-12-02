@@ -26,12 +26,16 @@ export type CreatedInstitution = Institution & {
   status: string;
   latitude: number | null;
   longitude: number | null;
+  location_manual?: boolean;
+  /** Only in the answer to an edit: the address changed, but the pin could not move. */
+  location_stale?: boolean;
 };
 
 export type Microorganism = {
   id: number;
   scientific_name: string;
   common_name: string | null;
+  description?: string | null;
 };
 
 export type Researcher = {
@@ -201,6 +205,19 @@ export type EntityRef = {
   id: number;
 };
 
+/** The records an administrator can create from the side panel. */
+export type CreatableKind = "institution" | "researcher" | "instrument" | "analysis" | "microorganism";
+
+/** A form for a new record, opened in the side panel like a record itself. */
+export type CreateRequest = {
+  create: CreatableKind;
+  /** The institution a new owned record belongs to, when it was started from one. */
+  institutionId?: number;
+};
+
+/** What one page of the side panel shows: a record, or a form for a new one. */
+export type PanelEntry = EntityRef | CreateRequest;
+
 export type InstitutionRef = {
   id: number;
   name: string;
@@ -234,6 +251,8 @@ export type AnalysisRef = {
   role: string | null;
   usage: string | null;
   institution: InstitutionRef | null;
+  /** Under its institution only: connections it lacks, so some searches miss it. */
+  missing?: ("unavailable" | "instrument" | "target")[] | null;
 };
 
 export type TargetRef = {
@@ -264,6 +283,8 @@ export type InstitutionDetailView = {
   status: string;
   latitude: number | null;
   longitude: number | null;
+  /** The pin was placed by hand, so an address change does not move it. */
+  location_manual: boolean;
   instruments: InstrumentRef[];
   analyses: AnalysisRef[];
   researchers: PersonRef[];

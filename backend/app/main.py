@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         logger.info("Writes require the %s header", ADMIN_TOKEN_HEADER)
     else:
         logger.warning(
-            "APP_ADMIN_TOKEN is not set: every POST and DELETE is open. "
+            "APP_ADMIN_TOKEN is not set: every POST, PATCH and DELETE is open. "
             "This is refused when APP_ENV is production."
         )
     if settings.rate_limit_enabled:
@@ -90,7 +90,7 @@ app.add_middleware(
     # header the page sets itself. Leaving credentials off keeps a stolen
     # session from being replayed from another origin.
     allow_credentials=False,
-    allow_methods=["GET", "HEAD", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", ADMIN_TOKEN_HEADER],
     expose_headers=["Retry-After", "RateLimit-Limit", "RateLimit-Policy"],
     max_age=600,

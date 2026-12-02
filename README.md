@@ -180,13 +180,14 @@ on the relationship:
 
 The **Add & connect** tab can also take things apart.
 
-Selecting an analysis offering lists its current connections, each with a
-`Disconnect` button. Disconnecting removes only the relationship: the instrument
+An analysis offering's panel lists its current connections, each with a
+`Remove` button. Disconnecting removes only the relationship: the instrument
 is still owned, the organism still in the catalogue, the researcher still
 employed.
 
-`Delete a record` removes a record outright. A catalogue entry that something
-still depends on is refused, saying how many records hold it. Deleting an
+`Delete` beside a record's name in its panel removes the record outright. A
+catalogue entry that something still depends on is refused, saying how many
+records hold it. Deleting an
 institution takes its instruments, offerings and researchers with it, so it is
 refused first and then offers to cascade, reporting what went.
 
@@ -312,11 +313,34 @@ storage so the view survives a reload, and `Forget my location` clears it.
 
 ## Adding data
 
-The React application has an **Add & connect** tab, and the API exposes the same
-operations: `POST` endpoints create institutions, instrument types, analysis
-types, target organisms, researchers, institution instruments and institution
-analysis offerings, and three link endpoints connect an analysis offering to an
-instrument, a target organism or a researcher.
+The React application's **Add & connect** tab has a button for each record an
+administrator creates: institution, instrument, microorganism, researcher and
+analysis. Each opens its form in the same side panel that shows a record's
+details. Once saved, the panel turns into the new record and offers what it
+needs next: an institution offers to add its instruments, researchers and
+analyses, already tied to it, and an analysis offers to connect the
+instruments it uses, the organisms it detects and who performs it. A missing
+instrument or analysis type can be added from inside the form that needs it.
+
+Signed in as an administrator, every institution, instrument, researcher,
+analysis and microorganism panel has an `Edit` button that turns the panel
+into that record's form. A record is found to edit the same way it is found to
+read: through the search box or a search result.
+
+The API exposes the same operations: `POST` endpoints create institutions,
+instrument types, analysis types, target organisms, researchers, institution
+instruments and institution analysis offerings, and three link endpoints
+connect an analysis offering to an instrument, a target organism or a
+researcher. `PATCH` on an institution, target organism, researcher, institution
+instrument or analysis offering changes only the fields sent; what a record
+belongs to cannot be changed, and an institution keeps its slug when renamed.
+A changed address is looked up again, and an institution whose new address
+cannot be placed loses its old map position rather than keeping a wrong one.
+When the lookup service is unavailable the old position is kept and the answer
+carries `location_stale: true`. Sending `latitude` and `longitude` places the pin
+by hand (`location_manual`), and later address changes leave such a pin alone;
+`relocate: true` looks the current address up again. In the panel, the edit form
+of an institution has a map to click for this.
 
 Relationships are never inferred. An analysis offering only becomes searchable
 through an instrument, organism or researcher after the corresponding link is

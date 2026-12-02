@@ -117,17 +117,20 @@ def _load(db: Session, statement, label: str, record_id: int):
 def institution_detail(
     db: Session, institution_id: int, *, guest: bool = False
 ) -> InstitutionDetailView:
+    options = [
+        selectinload(Institution.instruments).selectinload(InstitutionInstrument.instrument_type),
+        selectinload(Institution.analyses).selectinload(InstitutionAnalysis.analysis_type),
+        selectinload(Institution.researchers),
+    ]
+    if not guest:
+        # What each analysis lacks is shown to editors only.
+        options += [
+            selectinload(Institution.analyses).selectinload(InstitutionAnalysis.instrument_links),
+            selectinload(Institution.analyses).selectinload(InstitutionAnalysis.target_links),
+        ]
     institution = _load(
         db,
-        select(Institution)
-        .where(Institution.id == institution_id)
-        .options(
-            selectinload(Institution.instruments).selectinload(
-                InstitutionInstrument.instrument_type
-            ),
-            selectinload(Institution.analyses).selectinload(InstitutionAnalysis.analysis_type),
-            selectinload(Institution.researchers),
-        ),
+        select(Institution).where(Institution.id == institution_id).options(*options),
         "Institution",
         institution_id,
     )
@@ -145,10 +148,28 @@ def institution_detail(
         status=institution.status,
         latitude=institution.latitude,
         longitude=institution.longitude,
+        location_manual=institution.location_manual,
         instruments=[_instrument_ref(item) for item in institution.instruments],
-        analyses=[_analysis_ref(item) for item in institution.analyses],
+        analyses=[
+            _analysis_ref(item).model_copy(
+                update={"missing": None if guest else _missing_links(item)}
+            )
+            for item in institution.analyses
+        ],
         researchers=[_person_ref(person) for person in institution.researchers],
     )
+
+
+def _missing_links(analysis: InstitutionAnalysis) -> list[str]:
+    """Why searches miss an offering. The analysis page in the UI says the same."""
+    if analysis.availability not in ("available", "limited"):
+        return ["unavailable"]
+    missing = []
+    if not analysis.instrument_links:
+        missing.append("instrument")
+    if not analysis.target_links:
+        missing.append("target")
+    return missing
 
 
 def researcher_detail(

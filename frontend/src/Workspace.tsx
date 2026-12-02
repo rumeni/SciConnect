@@ -20,7 +20,7 @@ import {
 } from "./viewerLocation";
 import type {
   Catalogs,
-  EntityRef,
+  PanelEntry,
   FilterOptions,
   InstitutionMapPoint,
   SearchResponse,
@@ -78,7 +78,7 @@ export function Workspace({
   const [error, setError] = useState("");
   // Opening a related record pushes onto the stack, so "Back" returns to the
   // record it was reached from.
-  const [detailStack, setDetailStack] = useState<EntityRef[]>([]);
+  const [detailStack, setDetailStack] = useState<PanelEntry[]>([]);
   const [mapPoints, setMapPoints] = useState<InstitutionMapPoint[]>([]);
   const [location, setLocation] = useState<ViewerLocation | null>(readStoredLocation);
   const [askingLocation, setAskingLocation] = useState(false);
@@ -260,8 +260,18 @@ export function Workspace({
     forgetLocation();
   };
 
-  const openDetail = (ref: EntityRef) => setDetailStack((current) => [...current, ref]);
+  const openDetail = (entry: PanelEntry) => setDetailStack((current) => [...current, entry]);
+  // A form that created a record gives its page over to that record.
+  const replaceDetail = (entry: PanelEntry) =>
+    setDetailStack((current) => [...current.slice(0, -1), entry]);
   const closeDetail = useCallback(() => setDetailStack([]), []);
+  // A short message outliving the panel, such as what a deletion took with it.
+  const [toast, setToast] = useState("");
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 7000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   const backDetail = () => setDetailStack((current) => current.slice(0, -1));
 
   return (
@@ -365,7 +375,7 @@ export function Workspace({
           onForget={forget}
         />
       ) : canEdit ? (
-        <ManageView catalogs={catalogs} onChanged={() => void refresh()} />
+        <ManageView onOpen={openDetail} />
       ) : null}
 
       {askingLocation && (
@@ -374,12 +384,25 @@ export function Workspace({
 
       <DetailPanel
         stack={detailStack}
+        catalogs={catalogs}
         onOpen={openDetail}
+        onReplace={replaceDetail}
+        onStack={setDetailStack}
+        onToast={setToast}
         onBack={backDetail}
         onClose={closeDetail}
         onChanged={() => void refresh()}
         canEdit={canEdit}
       />
+
+      {toast && (
+        <p className="toast" role="status">
+          {toast}
+          <button type="button" className="link-button" onClick={() => setToast("")}>
+            ✕
+          </button>
+        </p>
+      )}
     </main>
   );
 }

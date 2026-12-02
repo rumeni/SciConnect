@@ -181,6 +181,20 @@ button[disabled] { cursor: progress; opacity: .55; }
 
 /* Filter autocomplete: a text field with suggestions below it, five rows visible, the rest scroll. */
 .combo-field { position: relative; --combo-row: 42px; }
+.combo-caret {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  color: var(--muted);
+  font-size: .8rem;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.combo-field input[role="combobox"] { padding-right: 34px; }
+.detail-panel .combo-list { width: 100%; max-width: none; }
+/* In a form, a long name wraps instead of being cut off. */
+.detail-panel .combo-list li { height: auto; min-height: var(--combo-row); padding: 9px 14px; }
+.detail-panel .combo-list li span { white-space: normal; line-height: 1.35; }
 input:disabled { color: var(--faint); cursor: not-allowed; }
 .combo-list {
   position: absolute;
@@ -397,6 +411,119 @@ h3 .title-button { font-size: 1.55rem; font-weight: 400; }
 .form-error { color: var(--danger); font-size: .88rem; font-weight: 600; }
 .picker { max-width: 620px; margin-bottom: 22px; }
 .card-form .empty { padding: 0; font-size: .9rem; }
+
+/* --- Creating records ------------------------------------------------------ */
+.create-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.create-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 20px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-align: left;
+  font-weight: 400;
+}
+.create-card:hover { border-color: var(--accent); box-shadow: var(--shadow); }
+.create-card-plus {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 4px;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-radius: 50%;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.create-card-title { color: var(--text-strong); font-size: 1.05rem; font-weight: 700; }
+.create-card-hint { color: var(--muted); font-size: .86rem; line-height: 1.5; }
+
+/* --- Editing inside the side panel ----------------------------------------- */
+.detail-head-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.detail-head-row .badge { margin-top: 0; }
+.detail-edit { padding: 6px 14px; font-size: .84rem; }
+.detail-notice { margin: 12px 0 0; }
+.detail-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.detail-panel .card-form { padding: 18px; }
+.form-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 9px 12px;
+  color: var(--text);
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+  font-size: .86rem;
+  line-height: 1.5;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(560px, calc(100vw - 32px));
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--navy-ink);
+  background: var(--navy);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+.toast .link-button { color: inherit; }
+.form-warn { color: var(--danger); background: var(--danger-soft); }
+.detail-head-row .badge-warn, .badge-warn { color: var(--danger); background: var(--danger-soft); }
+.role-warn { color: var(--danger); background: var(--danger-soft); }
+.detail-delete { margin-left: auto; color: var(--danger); }
+.detail-delete-confirm { flex-basis: 100%; }
+.detail-notice .form-ok { margin: 0; }
+.notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
+.steps { margin: 4px 0 18px; }
+.steps ol { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.steps .step button, .steps .step span {
+  display: inline-block;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: .8rem;
+  cursor: default;
+}
+.steps .step button { cursor: pointer; }
+.steps .step.done button, .steps .step.done span { color: var(--ok); border-color: currentColor; }
+.steps .step.todo button { color: var(--accent-bright); background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
+.steps .step + .step::before { content: "→"; margin-right: 6px; color: var(--faint); }
+.steps .form-hint { margin: 8px 0 0; }
+.pin-picker {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.pin-picker legend { padding: 0 6px; font-weight: 700; }
+.pin-picker .form-hint { margin: 0; }
+.pin-map { height: 220px; cursor: crosshair; }
+.pin-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pin-actions { display: flex; flex-wrap: wrap; gap: 16px; }
+.panel-links { display: flex; flex-direction: column; gap: 12px; }
+.panel-links .card-form { background: var(--surface-sunken); }
+.type-select { display: flex; flex-direction: column; gap: 6px; }
+.type-select > .link-button { align-self: flex-start; }
+.type-select-new { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 10px; background: var(--surface-sunken); border-radius: var(--radius); }
+.type-select-new label { flex: 1 1 160px; }
+.type-select-new button { padding: 9px 12px; font-size: .82rem; }
 
 /* --- Near me -------------------------------------------------------------- */
 .nearby { display: flex; flex-direction: column; gap: 18px; }

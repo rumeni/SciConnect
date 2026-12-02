@@ -48,6 +48,9 @@ export function Input({
   required = false,
   type = "text",
   placeholder,
+  min,
+  max,
+  step,
 }: {
   label: string;
   value: string;
@@ -55,6 +58,10 @@ export function Input({
   required?: boolean;
   type?: string;
   placeholder?: string;
+  /** For a number field: the smallest value, and the step between values. */
+  min?: number;
+  max?: number;
+  step?: number | "any";
 }) {
   return (
     <label>
@@ -64,6 +71,9 @@ export function Input({
         value={value}
         required={required}
         placeholder={placeholder}
+        min={min}
+        max={max}
+        step={step}
         onChange={(event) => onChange(event.target.value)}
       />
     </label>
@@ -81,6 +91,7 @@ export function CreateForm({
   onSubmit,
   onDone,
   children,
+  actions,
 }: {
   title: string;
   hint?: string;
@@ -88,6 +99,8 @@ export function CreateForm({
   onSubmit: () => Promise<string>;
   onDone: () => void;
   children: ReactNode;
+  /** Further buttons shown beside the submit button, such as a cancel. */
+  actions?: ReactNode;
 }) {
   const t = useT();
   const [status, setStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
@@ -120,6 +133,7 @@ export function CreateForm({
         <button className="primary" type="submit" disabled={busy}>
           {busy ? t("common.saving") : submitLabel}
         </button>
+        {actions}
         {status && (
           <span className={status.kind === "ok" ? "form-ok" : "form-error"}>
             {status.message}

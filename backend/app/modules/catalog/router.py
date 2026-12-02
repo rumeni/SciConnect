@@ -38,22 +38,27 @@ from app.modules.catalog.schemas import (
     GeocodeResult,
     InstitutionAnalysisCreate,
     InstitutionAnalysisItem,
+    InstitutionAnalysisUpdate,
     InstitutionCreate,
     InstitutionDetail,
     InstitutionDetailView,
     InstitutionInstrumentCreate,
     InstitutionInstrumentItem,
+    InstitutionInstrumentUpdate,
     InstitutionMapPoint,
     InstitutionSummary,
+    InstitutionUpdate,
     InstrumentDetailView,
     InstrumentTypeDetailView,
     LinkAck,
     MicroorganismCreate,
     MicroorganismDetailView,
     MicroorganismItem,
+    MicroorganismUpdate,
     ResearcherCreate,
     ResearcherDetailView,
     ResearcherItem,
+    ResearcherUpdate,
 )
 from app.modules.catalog.service import (
     CapabilityFilters,
@@ -441,6 +446,52 @@ def link_researcher(
         linked_id=payload.researcher_id,
         detail=f"Researcher linked as {payload.role}",
     )
+
+
+# --- Editing ----------------------------------------------------------------
+# PATCH changes only the fields sent. What a record belongs to is not editable.
+
+
+@router.patch("/catalog/institutions/{institution_id}", response_model=InstitutionDetail)
+def update_institution(
+    db: DbSession, institution_id: int, payload: InstitutionUpdate, geocoder: AddressLookup
+) -> Institution:
+    return _commit(
+        db, lambda: service.update_institution(db, institution_id, payload, geocoder)
+    )
+
+
+@router.patch("/catalog/microorganisms/{microorganism_id}", response_model=MicroorganismItem)
+def update_microorganism(
+    db: DbSession, microorganism_id: int, payload: MicroorganismUpdate
+) -> Microorganism:
+    return _commit(db, lambda: service.update_microorganism(db, microorganism_id, payload))
+
+
+@router.patch("/catalog/researchers/{researcher_id}", response_model=ResearcherItem)
+def update_researcher(db: DbSession, researcher_id: int, payload: ResearcherUpdate) -> Researcher:
+    return _commit(db, lambda: service.update_researcher(db, researcher_id, payload))
+
+
+@router.patch(
+    "/catalog/institution-instruments/{instrument_id}",
+    response_model=InstitutionInstrumentItem,
+)
+def update_institution_instrument(
+    db: DbSession, instrument_id: int, payload: InstitutionInstrumentUpdate
+) -> InstitutionInstrument:
+    return _commit(
+        db, lambda: service.update_institution_instrument(db, instrument_id, payload)
+    )
+
+
+@router.patch(
+    "/catalog/institution-analyses/{analysis_id}", response_model=InstitutionAnalysisItem
+)
+def update_institution_analysis(
+    db: DbSession, analysis_id: int, payload: InstitutionAnalysisUpdate
+) -> InstitutionAnalysis:
+    return _commit(db, lambda: service.update_institution_analysis(db, analysis_id, payload))
 
 
 # --- Removal ----------------------------------------------------------------
