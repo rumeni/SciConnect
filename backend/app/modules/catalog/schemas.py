@@ -313,6 +313,17 @@ class InstitutionUpdate(_PartialUpdate):
     website: str | None = Field(default=None, max_length=500)
     contact_email: str | None = Field(default=None, max_length=320)
     status: Literal["draft", "active", "archived"] | None = None
+    # A hand-placed pin. Sent, it is stored as-is and the address is not looked
+    # up; sent as two nulls, it takes the institution off the map.
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def coordinates_are_paired(self) -> "InstitutionUpdate":
+        sent = {"latitude", "longitude"} & self.model_fields_set
+        if sent and (len(sent) == 1 or (self.latitude is None) != (self.longitude is None)):
+            raise ValueError("latitude and longitude must be given together")
+        return self
 
 
 class MicroorganismUpdate(_PartialUpdate):

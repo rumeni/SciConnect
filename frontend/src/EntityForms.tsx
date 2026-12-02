@@ -33,6 +33,23 @@ function options(t: Translate, values: string[]) {
 
 type Saved = (ref: EntityRef, message: string) => void;
 
+/**
+ * On edit, only the fields that differ from the record as it was loaded. Two
+ * administrators changing different fields of one record then do not undo each
+ * other's work, as sending every field would.
+ */
+function changed<T extends Record<string, unknown>>(fields: T, initial?: object): Partial<T> {
+  if (!initial) return fields;
+  const before = initial as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(fields).filter(([key, value]) => (before[key] ?? null) !== value),
+  ) as Partial<T>;
+}
+
+const isEmpty = (fields: object) => Object.keys(fields).length === 0;
+
+const ADDRESS_FIELDS = ["address", "city", "country"];
+
 type FormProps<T> = {
   initial?: T;
   onSaved: Saved;
@@ -112,23 +129,33 @@ export function InstitutionForm({ initial, onSaved, onCancel }: FormProps<Instit
       onDone={() => undefined}
       actions={<CancelButton onCancel={onCancel} />}
       onSubmit={async () => {
-        const payload = {
-          name,
-          city,
-          country,
+        const fields = {
+          name: name.trim(),
+          city: city.trim(),
+          country: country.trim(),
           address: blank(address),
           website: blank(website),
           contact_email: blank(email),
           description: blank(description),
           status,
         };
+        const diff = changed(fields, initial);
+        if (initial && isEmpty(diff)) {
+          const message = t("panel.noChanges");
+          onSaved({ kind: "institution", id: initial.id }, message);
+          return message;
+        }
         const saved = initial
-          ? await api.updateInstitution(initial.id, payload)
-          : await api.createInstitution(payload);
-        const message =
-          saved.latitude === null
-            ? t("manage.institution.createdNoMap", { name: saved.name })
-            : t("panel.saved", { name: saved.name });
+          ? await api.updateInstitution(initial.id, diff)
+          : await api.createInstitution(fields);
+        // The map warning belongs only to a write that asked where the address is.
+        const looked = initial ? ADDRESS_FIELDS.some((key) => key in diff) : true;
+        const unplaced = looked && saved.latitude === null && Boolean(saved.address || saved.city);
+        const message = unplaced
+          ? initial
+            ? t("panel.savedNoMap", { name: saved.name })
+            : t("manage.institution.createdNoMap", { name: saved.name })
+          : t("panel.saved", { name: saved.name });
         onSaved({ kind: "institution", id: saved.id }, message);
         return message;
       }}
@@ -215,8 +242,14 @@ export function InstrumentForm({
           access_notes: blank(notes),
           status,
         };
+        const diff = changed(fields, initial);
+        if (initial && isEmpty(diff)) {
+          const message = t("panel.noChanges");
+          onSaved({ kind: "instrument", id: initial.id }, message);
+          return message;
+        }
         const saved = initial
-          ? await api.updateInstitutionInstrument(initial.id, fields)
+          ? await api.updateInstitutionInstrument(initial.id, diff)
           : await api.createInstitutionInstrument({
               ...fields,
               institution_id: institutionId ?? Number(owner),
@@ -242,6 +275,9 @@ export function InstrumentForm({
         create={(payload) => api.createInstrumentType(payload)}
         onChanged={onCatalogChanged}
       />
+      {initial && typeId !== String(initial.instrument_type_id) && (
+        <p className="form-note">{t("panel.typeChangeNote")}</p>
+      )}
       <Input label={t("manage.field.displayName")} value={displayName} onChange={setDisplayName} />
       <Input
         label={t("manage.field.manufacturer")}
@@ -299,15 +335,21 @@ export function ResearcherForm({
       actions={<CancelButton onCancel={onCancel} />}
       onSubmit={async () => {
         const fields = {
-          full_name: fullName,
+          full_name: fullName.trim(),
           title: blank(title),
           email: blank(email),
           orcid: blank(orcid),
           expertise: blank(expertise),
           status,
         };
+        const diff = changed(fields, initial);
+        if (initial && isEmpty(diff)) {
+          const message = t("panel.noChanges");
+          onSaved({ kind: "researcher", id: initial.id }, message);
+          return message;
+        }
         const saved = initial
-          ? await api.updateResearcher(initial.id, fields)
+          ? await api.updateResearcher(initial.id, diff)
           : await api.createResearcher({
               ...fields,
               institution_id: institutionId ?? Number(owner),
@@ -400,8 +442,14 @@ export function AnalysisForm({
           turnaround_days: turnaround === "" ? null : Number(turnaround),
           availability,
         };
+        const diff = changed(fields, initial);
+        if (initial && isEmpty(diff)) {
+          const message = t("panel.noChanges");
+          onSaved({ kind: "analysis", id: initial.id }, message);
+          return message;
+        }
         const saved = initial
-          ? await api.updateInstitutionAnalysis(initial.id, fields)
+          ? await api.updateInstitutionAnalysis(initial.id, diff)
           : await api.createInstitutionAnalysis({
               ...fields,
               institution_id: institutionId ?? Number(owner),
@@ -433,6 +481,8 @@ export function AnalysisForm({
         value={turnaround}
         onChange={setTurnaround}
         type="number"
+        min={1}
+        step={1}
         placeholder={t("manage.field.optional")}
       />
       <Select
@@ -476,12 +526,18 @@ export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<Micr
       actions={<CancelButton onCancel={onCancel} />}
       onSubmit={async () => {
         const fields = {
-          scientific_name: scientificName,
+          scientific_name: scientificName.trim(),
           common_name: blank(commonName),
           description: blank(description),
         };
+        const diff = changed(fields, initial);
+        if (initial && isEmpty(diff)) {
+          const message = t("panel.noChanges");
+          onSaved({ kind: "microorganism", id: initial.id }, message);
+          return message;
+        }
         const saved = initial
-          ? await api.updateMicroorganism(initial.id, fields)
+          ? await api.updateMicroorganism(initial.id, diff)
           : await api.createMicroorganism(fields);
         const message = t("panel.saved", { name: saved.scientific_name });
         onSaved({ kind: "microorganism", id: saved.id }, message);

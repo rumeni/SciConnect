@@ -2,7 +2,8 @@
 
 from fastapi.testclient import TestClient
 
-from app.modules.catalog.geocoding import Location
+from app.main import app
+from app.modules.catalog.geocoding import GeocodingUnavailable, Location, default_geocoder
 
 
 def _create(client: TestClient, path: str, payload: dict) -> dict:
@@ -265,3 +266,52 @@ def test_a_turnaround_must_stay_positive(client: TestClient) -> None:
     )
 
     assert response.status_code == 422
+
+
+def test_a_busy_lookup_keeps_the_coordinates_an_institution_had(
+    client: TestClient, use_geocoder
+) -> None:
+    """A passing outage must not take a correctly placed institution off the map."""
+    use_geocoder(Location(latitude=44.8, longitude=20.46, label="Stub"))
+    institution = _institution(client)
+
+    def unavailable(query: str) -> Location | None:
+        raise GeocodingUnavailable("rate limited")
+
+    app.dependency_overrides[default_geocoder] = lambda: unavailable
+    body = _patch(
+        client, f"/catalog/institutions/{institution['id']}", {"address": "Knez Mihailova 1"}
+    ).json()
+
+    assert body["address"] == "Knez Mihailova 1"
+    assert (body["latitude"], body["longitude"]) == (44.8, 20.46)
+
+
+def test_hand_placed_coordinates_are_stored_without_a_lookup(
+    client: TestClient, use_geocoder
+) -> None:
+    institution = _institution(client)
+    asked = use_geocoder(Location(latitude=1, longitude=1, label="Stub"))
+
+    body = _patch(
+        client,
+        f"/catalog/institutions/{institution['id']}",
+        {"address": "Trg 1", "latitude": 45.0, "longitude": 19.5},
+    ).json()
+
+    assert asked == []
+    assert (body["latitude"], body["longitude"]) == (45.0, 19.5)
+
+
+def test_coordinates_can_be_cleared_together_but_not_half_sent(client: TestClient) -> None:
+    institution = _institution(client)
+    path = f"/catalog/institutions/{institution['id']}"
+    _patch(client, path, {"latitude": 45.0, "longitude": 19.5})
+
+    half = _patch(client, path, {"latitude": 44.0})
+    mixed = _patch(client, path, {"latitude": 44.0, "longitude": None})
+    cleared = _patch(client, path, {"latitude": None, "longitude": None})
+
+    assert half.status_code == 422
+    assert mixed.status_code == 422
+    assert (cleared.json()["latitude"], cleared.json()["longitude"]) == (None, None)

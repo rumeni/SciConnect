@@ -111,12 +111,29 @@ export function DetailPanel({
   // Bumped after a removal so the panel shows the record as it now stands.
   const [version, setVersion] = useState(0);
   const panel = useRef<HTMLElement>(null);
+  // Something was typed into the open form and not saved yet.
+  const dirty = useRef(false);
   useDialog(Boolean(entry), panel);
 
+  const key = entryKey(entry);
   useEffect(() => {
     setEditing(false);
+    dirty.current = false;
+    // A message about the page just saved survives; one from an earlier page does not.
+    setNotice((shown) => (shown && shown.key === key ? shown : null));
     panel.current?.scrollTo({ top: 0 });
-  }, [entryKey(entry)]);
+  }, [key]);
+
+  /**
+   * Leave the page, but not over unsaved typing without asking: Escape, a click
+   * outside, Close and Back would otherwise throw it away silently.
+   */
+  const leave = useRef<(go: () => void) => void>((go) => go());
+  leave.current = (go: () => void) => {
+    if (dirty.current && !window.confirm(t("panel.discard"))) return;
+    dirty.current = false;
+    go();
+  };
 
   useEffect(() => {
     if (!current) return;
@@ -137,7 +154,7 @@ export function DetailPanel({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") leave.current(onClose);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -151,20 +168,27 @@ export function DetailPanel({
       ? detail
       : null;
   const content = shown ? describe(shown, t) : null;
-  const shownNotice = notice && notice.key === entryKey(entry) ? notice.message : "";
+  const shownNotice = notice && notice.key === key ? notice.message : "";
 
   const created = (ref: EntityRef, message: string) => {
+    dirty.current = false;
     onChanged();
     setNotice({ key: entryKey(ref), message: nextStep(t, ref.kind, message) });
     onReplace(ref);
   };
 
   const edited = (message: string) => {
+    dirty.current = false;
     setEditing(false);
-    setNotice({ key: entryKey(entry), message });
+    // Show loading until the saved record comes back, never the old values
+    // beside a message saying they were changed.
+    setDetail(null);
+    setNotice({ key, message });
     setVersion((count) => count + 1);
     onChanged();
   };
+
+  const formOpen = isCreate(entry) || editing;
 
   const reload = () => {
     setVersion((count) => count + 1);
@@ -172,7 +196,11 @@ export function DetailPanel({
   };
 
   return (
-    <div className="detail-backdrop" onClick={onClose} role="presentation">
+    <div
+      className="detail-backdrop"
+      onClick={() => leave.current(onClose)}
+      role="presentation"
+    >
       <aside
         ref={panel}
         className="detail-panel"
@@ -181,16 +209,22 @@ export function DetailPanel({
         aria-label={content?.title ?? t("detail.title")}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
+        onInput={() => {
+          if (formOpen) dirty.current = true;
+        }}
+        onChange={() => {
+          if (formOpen) dirty.current = true;
+        }}
       >
         <div className="detail-bar">
           {stack.length > 1 ? (
-            <button type="button" className="link-button" onClick={onBack}>
+            <button type="button" className="link-button" onClick={() => leave.current(onBack)}>
               ← {t("common.back")}
             </button>
           ) : (
             <span />
           )}
-          <button type="button" className="link-button" onClick={onClose}>
+          <button type="button" className="link-button" onClick={() => leave.current(onClose)}>
             {t("common.close")} ✕
           </button>
         </div>
@@ -202,7 +236,7 @@ export function DetailPanel({
               <h2>{t("panel.new")}</h2>
             </header>
             <PanelForm
-              key={entryKey(entry)}
+              key={key}
               kind={entry.create}
               institutionId={entry.institutionId}
               catalogs={catalogs}
@@ -227,7 +261,10 @@ export function DetailPanel({
               catalogs={catalogs}
               onCatalogChanged={onChanged}
               onSaved={(_ref, message) => edited(message)}
-              onCancel={() => setEditing(false)}
+              onCancel={() => {
+                dirty.current = false;
+                setEditing(false);
+              }}
             />
           </>
         )}

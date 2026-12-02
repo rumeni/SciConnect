@@ -1,3 +1,4 @@
+import logging
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -46,6 +47,8 @@ from app.modules.catalog.schemas import (
     ResearcherUpdate,
     TargetMatch,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class DomainError(Exception):
@@ -507,22 +510,45 @@ def update_institution(
 ) -> Institution:
     """Change an institution. Its slug stays, so links to it keep working.
 
-    A changed address is looked up again; when it cannot be placed the old
-    coordinates are dropped rather than left pointing at the previous address.
+    Coordinates sent with the change are a hand-placed pin and are stored as
+    they are. Otherwise a changed address is looked up again:
+
+    - found: the institution moves to the new position;
+    - not found: the old coordinates are dropped rather than left pointing at
+      the previous address;
+    - lookup service busy or down: the old coordinates are kept. Losing a good
+      pin to a passing outage would take the institution off the map with
+      nothing to put it back.
     """
     institution = _get_or_404(db, Institution, institution_id, "Institution")
     changes = payload.model_dump(exclude_unset=True)
+    pinned = "latitude" in changes
     moved = any(
         name in changes and changes[name] != getattr(institution, name)
         for name in _ADDRESS_FIELDS
     )
     _apply(institution, changes)
-    if moved:
-        located = locate(institution, geocoder)
-        institution.latitude = located.latitude if located else None
-        institution.longitude = located.longitude if located else None
+    if moved and not pinned:
+        _relocate(institution, geocoder)
     db.flush()
     return institution
+
+
+def _relocate(institution: Institution, geocoder: Geocoder) -> None:
+    query = address_query(institution.address, institution.city, institution.country)
+    if not query:
+        institution.latitude = institution.longitude = None
+        return
+    try:
+        located = geocoder(query)
+    except GeocodingUnavailable:
+        logger.info(
+            "Kept the coordinates of institution %s: the address lookup is unavailable",
+            institution.id,
+        )
+        return
+    institution.latitude = located.latitude if located else None
+    institution.longitude = located.longitude if located else None
 
 
 def update_microorganism(

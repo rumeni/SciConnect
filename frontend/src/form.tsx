@@ -48,6 +48,8 @@ export function Input({
   required = false,
   type = "text",
   placeholder,
+  min,
+  step,
 }: {
   label: string;
   value: string;
@@ -55,6 +57,9 @@ export function Input({
   required?: boolean;
   type?: string;
   placeholder?: string;
+  /** For a number field: the smallest value, and the step between values. */
+  min?: number;
+  step?: number;
 }) {
   return (
     <label>
@@ -64,6 +69,8 @@ export function Input({
         value={value}
         required={required}
         placeholder={placeholder}
+        min={min}
+        step={step}
         onChange={(event) => onChange(event.target.value)}
       />
     </label>
