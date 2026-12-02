@@ -180,8 +180,8 @@ on the relationship:
 
 The **Add & connect** tab can also take things apart.
 
-Opening an analysis offering's connections lists the current ones, each with a
-`Disconnect` button. Disconnecting removes only the relationship: the instrument
+An analysis offering's panel lists its current connections, each with a
+`Remove` button. Disconnecting removes only the relationship: the instrument
 is still owned, the organism still in the catalogue, the researcher still
 employed.
 
@@ -312,14 +312,19 @@ storage so the view survives a reload, and `Forget my location` clears it.
 
 ## Adding data
 
-The React application has an **Add & connect** tab that enters an institution
-one step at a time: the institution, then its instruments, target organisms,
-researchers and analysis offerings, and finally a review. Each step lists what
-is already entered with `Edit` and `Delete` beside every row, so picking an
-existing institution in the same screens adds to it or changes it. A new
-analysis offering opens straight onto what it needs next: the instruments it
-uses, the organisms it detects and who performs it. A missing instrument or
-analysis type can be added from inside the form that needs it.
+The React application's **Add & connect** tab has a button for each record an
+administrator creates: institution, instrument, microorganism, researcher and
+analysis. Each opens its form in the same side panel that shows a record's
+details. Once saved, the panel turns into the new record and offers what it
+needs next: an institution offers to add its instruments, researchers and
+analyses, already tied to it, and an analysis offers to connect the
+instruments it uses, the organisms it detects and who performs it. A missing
+instrument or analysis type can be added from inside the form that needs it.
+
+Signed in as an administrator, every institution, instrument, researcher,
+analysis and microorganism panel has an `Edit` button that turns the panel
+into that record's form. A record is found to edit the same way it is found to
+read: through the search box or a search result.
 
 The API exposes the same operations: `POST` endpoints create institutions,
 instrument types, analysis types, target organisms, researchers, institution

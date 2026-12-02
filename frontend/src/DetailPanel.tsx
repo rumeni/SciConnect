@@ -1,14 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { useT, type Translate } from "./i18n";
+import {
+  AnalysisForm,
+  AnalysisLinks,
+  InstitutionForm,
+  InstrumentForm,
+  MicroorganismForm,
+  ResearcherForm,
+  statusLabel,
+} from "./EntityForms";
+import { useT, type MessageKey, type Translate } from "./i18n";
 import { LocationMap } from "./LocationMap";
 import { useDialog } from "./useDialog";
 import type {
   AnalysisRef,
+  Catalogs,
+  CreatableKind,
+  CreateRequest,
   EntityDetail,
   EntityRef,
   InstitutionRef,
   InstrumentRef,
+  PanelEntry,
   PersonRef,
 } from "./types";
 
@@ -43,19 +56,41 @@ type Content = {
   status?: string;
   map?: { latitude: number; longitude: number; label: string } | { missing: string };
   facts: { label: string; value: string }[];
-  sections: { title: string; empty: string; items: LinkItem[] }[];
+  sections: {
+    title: string;
+    empty: string;
+    items: LinkItem[];
+    /** A record of this kind can be added from here, already tied to the shown one. */
+    add?: CreateRequest;
+  }[];
 };
+
+/** The kinds whose fields an administrator can change from the panel. */
+const EDITABLE = new Set(["institution", "researcher", "instrument", "analysis", "microorganism"]);
+
+const isCreate = (entry: PanelEntry | undefined): entry is CreateRequest =>
+  entry !== undefined && "create" in entry;
+
+/** A key that tells two panel pages apart, for messages that belong to one of them. */
+const entryKey = (entry: PanelEntry | undefined) =>
+  entry === undefined ? "" : isCreate(entry) ? `new-${entry.create}` : `${entry.kind}-${entry.id}`;
 
 export function DetailPanel({
   stack,
+  catalogs,
   onOpen,
+  onReplace,
   onBack,
   onClose,
   onChanged,
   canEdit,
 }: {
-  stack: EntityRef[];
-  onOpen: (ref: EntityRef) => void;
+  stack: PanelEntry[];
+  /** Offered in the forms: institutions, types, and what an offering can connect to. */
+  catalogs: Catalogs;
+  onOpen: (entry: PanelEntry) => void;
+  /** Swaps the current page for another, as a form does for the record it created. */
+  onReplace: (ref: EntityRef) => void;
   onBack: () => void;
   onClose: () => void;
   onChanged: () => void;
@@ -66,18 +101,26 @@ export function DetailPanel({
   canEdit: boolean;
 }) {
   const t = useT();
-  const current = stack[stack.length - 1];
+  const entry = stack[stack.length - 1];
+  const current = isCreate(entry) ? undefined : entry;
   const [detail, setDetail] = useState<EntityDetail | null>(null);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  // A confirmation that belongs to one page, so it is not shown on the next.
+  const [notice, setNotice] = useState<{ key: string; message: string } | null>(null);
   // Bumped after a removal so the panel shows the record as it now stands.
   const [version, setVersion] = useState(0);
   const panel = useRef<HTMLElement>(null);
-  useDialog(Boolean(current), panel);
+  useDialog(Boolean(entry), panel);
+
+  useEffect(() => {
+    setEditing(false);
+    panel.current?.scrollTo({ top: 0 });
+  }, [entryKey(entry)]);
 
   useEffect(() => {
     if (!current) return;
     let active = true;
-    setDetail(null);
     setError("");
     api
       .detail(current)
@@ -100,9 +143,33 @@ export function DetailPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  if (!current) return null;
+  if (!entry) return null;
 
-  const content = detail ? describe(detail, t) : null;
+  // While a different record loads, the previous one must not stay on screen.
+  const shown =
+    detail && current && detail.kind === current.kind && detail.data.id === current.id
+      ? detail
+      : null;
+  const content = shown ? describe(shown, t) : null;
+  const shownNotice = notice && notice.key === entryKey(entry) ? notice.message : "";
+
+  const created = (ref: EntityRef, message: string) => {
+    onChanged();
+    setNotice({ key: entryKey(ref), message: nextStep(t, ref.kind, message) });
+    onReplace(ref);
+  };
+
+  const edited = (message: string) => {
+    setEditing(false);
+    setNotice({ key: entryKey(entry), message });
+    setVersion((count) => count + 1);
+    onChanged();
+  };
+
+  const reload = () => {
+    setVersion((count) => count + 1);
+    onChanged();
+  };
 
   return (
     <div className="detail-backdrop" onClick={onClose} role="presentation">
@@ -128,16 +195,68 @@ export function DetailPanel({
           </button>
         </div>
 
-        {error && <p className="error">{error}</p>}
-        {!detail && !error && <p className="empty">{t("common.loading")}</p>}
+        {isCreate(entry) && (
+          <>
+            <header className="detail-head">
+              <p className="eyebrow">{t(`kind.${entry.create}` as MessageKey)}</p>
+              <h2>{t("panel.new")}</h2>
+            </header>
+            <PanelForm
+              key={entryKey(entry)}
+              kind={entry.create}
+              institutionId={entry.institutionId}
+              catalogs={catalogs}
+              onCatalogChanged={onChanged}
+              onSaved={created}
+              onCancel={stack.length > 1 ? onBack : onClose}
+            />
+          </>
+        )}
 
-        {content && (
+        {current && error && <p className="error">{error}</p>}
+        {current && !shown && !error && <p className="empty">{t("common.loading")}</p>}
+
+        {shown && content && editing && (
+          <>
+            <header className="detail-head">
+              <p className="eyebrow">{content.eyebrow}</p>
+              <h2>{content.title}</h2>
+            </header>
+            <EditForm
+              detail={shown}
+              catalogs={catalogs}
+              onCatalogChanged={onChanged}
+              onSaved={(_ref, message) => edited(message)}
+              onCancel={() => setEditing(false)}
+            />
+          </>
+        )}
+
+        {shown && content && !editing && (
           <>
             <header className="detail-head">
               <p className="eyebrow">{content.eyebrow}</p>
               <h2>{content.title}</h2>
               {content.subtitle && <p className="detail-subtitle">{content.subtitle}</p>}
-              {content.status && <span className="badge">{content.status}</span>}
+              <div className="detail-head-row">
+                {content.status && (
+                  <span className="badge">{statusLabel(t, content.status)}</span>
+                )}
+                {canEdit && EDITABLE.has(shown.kind) && (
+                  <button
+                    type="button"
+                    className="secondary detail-edit"
+                    onClick={() => setEditing(true)}
+                  >
+                    ✎ {t("panel.edit")}
+                  </button>
+                )}
+              </div>
+              {shownNotice && (
+                <p className="form-ok detail-notice" role="status">
+                  {shownNotice}
+                </p>
+              )}
             </header>
 
             {content.map && (
@@ -169,7 +288,18 @@ export function DetailPanel({
 
             {content.sections.map((section) => (
               <section className="detail-section" key={section.title}>
-                <h3>{section.title}</h3>
+                <div className="detail-section-head">
+                  <h3>{section.title}</h3>
+                  {canEdit && section.add && (
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => onOpen(section.add as CreateRequest)}
+                    >
+                      + {t(`panel.add.${section.add.create}` as MessageKey)}
+                    </button>
+                  )}
+                </div>
                 {section.items.length === 0 ? (
                   <p className="empty">{section.empty}</p>
                 ) : (
@@ -186,13 +316,7 @@ export function DetailPanel({
                           {item.note && <span className="link-note">{item.note}</span>}
                         </button>
                         {canEdit && item.remove && (
-                          <RowRemoval
-                            removal={item.remove}
-                            onDone={() => {
-                              setVersion((count) => count + 1);
-                              onChanged();
-                            }}
-                          />
+                          <RowRemoval removal={item.remove} onDone={reload} />
                         )}
                       </li>
                     ))}
@@ -200,6 +324,25 @@ export function DetailPanel({
                 )}
               </section>
             ))}
+
+            {canEdit && shown.kind === "analysis" && (
+              <section className="detail-section">
+                <h3>{t("panel.links.title")}</h3>
+                <p className="form-hint">{t("panel.links.hint")}</p>
+                <AnalysisLinks
+                  key={shown.data.id}
+                  analysisId={shown.data.id}
+                  institutionId={shown.data.institution.id}
+                  linked={{
+                    instruments: shown.data.instruments.map((item) => item.id),
+                    targets: shown.data.targets.map((item) => item.id),
+                    researchers: shown.data.researchers.map((item) => item.id),
+                  }}
+                  catalogs={catalogs}
+                  onLinked={reload}
+                />
+              </section>
+            )}
           </>
         )}
       </aside>
@@ -371,6 +514,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
           {
             title: t("detail.section.instruments"),
             empty: t("detail.section.instruments.empty"),
+            add: { create: "instrument", institutionId: item.id },
             items: item.instruments.map((unit) =>
               instrumentItem(
                 unit,
@@ -381,6 +525,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
           {
             title: t("detail.section.analyses"),
             empty: t("detail.section.analyses.empty"),
+            add: { create: "analysis", institutionId: item.id },
             items: item.analyses.map((offering) =>
               analysisItem(
                 offering,
@@ -391,6 +536,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
           {
             title: t("detail.section.researchers"),
             empty: t("detail.section.researchers.empty"),
+            add: { create: "researcher", institutionId: item.id },
             items: item.researchers.map((person) =>
               personItem(
                 person,
@@ -598,5 +744,87 @@ function describe(detail: EntityDetail, t: Translate): Content {
         ],
       };
     }
+  }
+}
+
+/** After a record is created, say what it needs next where that is not obvious. */
+function nextStep(t: Translate, kind: string, message: string): string {
+  const said = /[.!?]$/.test(message) ? message : `${message}.`;
+  if (kind === "institution") return `${said} ${t("panel.next.institution")}`;
+  if (kind === "analysis") return `${said} ${t("panel.next.analysis")}`;
+  return message;
+}
+
+type FormCallbacks = {
+  catalogs: Catalogs;
+  onCatalogChanged: () => void;
+  onSaved: (ref: EntityRef, message: string) => void;
+  onCancel: () => void;
+};
+
+/** The empty form for a new record of one kind. */
+function PanelForm({
+  kind,
+  institutionId,
+  ...rest
+}: FormCallbacks & { kind: CreatableKind; institutionId?: number }) {
+  switch (kind) {
+    case "institution":
+      return <InstitutionForm onSaved={rest.onSaved} onCancel={rest.onCancel} />;
+    case "instrument":
+      return <InstrumentForm institutionId={institutionId} {...rest} />;
+    case "researcher":
+      return (
+        <ResearcherForm
+          institutionId={institutionId}
+          catalogs={rest.catalogs}
+          onSaved={rest.onSaved}
+          onCancel={rest.onCancel}
+        />
+      );
+    case "analysis":
+      return <AnalysisForm institutionId={institutionId} {...rest} />;
+    case "microorganism":
+      return <MicroorganismForm onSaved={rest.onSaved} onCancel={rest.onCancel} />;
+  }
+}
+
+/** The shown record's own form, filled with what it holds now. */
+function EditForm({ detail, ...rest }: FormCallbacks & { detail: EntityDetail }) {
+  switch (detail.kind) {
+    case "institution":
+      return (
+        <InstitutionForm initial={detail.data} onSaved={rest.onSaved} onCancel={rest.onCancel} />
+      );
+    case "instrument": {
+      const item = detail.data;
+      return (
+        <InstrumentForm
+          initial={{ ...item, instrument_type_id: item.instrument_type.id }}
+          {...rest}
+        />
+      );
+    }
+    case "researcher":
+      return (
+        <ResearcherForm
+          initial={detail.data}
+          catalogs={rest.catalogs}
+          onSaved={rest.onSaved}
+          onCancel={rest.onCancel}
+        />
+      );
+    case "analysis": {
+      const item = detail.data;
+      return (
+        <AnalysisForm initial={{ ...item, analysis_type_id: item.analysis_type.id }} {...rest} />
+      );
+    }
+    case "microorganism":
+      return (
+        <MicroorganismForm initial={detail.data} onSaved={rest.onSaved} onCancel={rest.onCancel} />
+      );
+    default:
+      return null;
   }
 }

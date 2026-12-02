@@ -202,6 +202,19 @@ export type EntityRef = {
   id: number;
 };
 
+/** The records an administrator can create from the side panel. */
+export type CreatableKind = "institution" | "researcher" | "instrument" | "analysis" | "microorganism";
+
+/** A form for a new record, opened in the side panel like a record itself. */
+export type CreateRequest = {
+  create: CreatableKind;
+  /** The institution a new owned record belongs to, when it was started from one. */
+  institutionId?: number;
+};
+
+/** What one page of the side panel shows: a record, or a form for a new one. */
+export type PanelEntry = EntityRef | CreateRequest;
+
 export type InstitutionRef = {
   id: number;
   name: string;

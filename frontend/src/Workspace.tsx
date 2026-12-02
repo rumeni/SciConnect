@@ -21,6 +21,7 @@ import {
 import type {
   Catalogs,
   EntityRef,
+  PanelEntry,
   FilterOptions,
   InstitutionMapPoint,
   SearchResponse,
@@ -78,7 +79,7 @@ export function Workspace({
   const [error, setError] = useState("");
   // Opening a related record pushes onto the stack, so "Back" returns to the
   // record it was reached from.
-  const [detailStack, setDetailStack] = useState<EntityRef[]>([]);
+  const [detailStack, setDetailStack] = useState<PanelEntry[]>([]);
   const [mapPoints, setMapPoints] = useState<InstitutionMapPoint[]>([]);
   const [location, setLocation] = useState<ViewerLocation | null>(readStoredLocation);
   const [askingLocation, setAskingLocation] = useState(false);
@@ -260,7 +261,10 @@ export function Workspace({
     forgetLocation();
   };
 
-  const openDetail = (ref: EntityRef) => setDetailStack((current) => [...current, ref]);
+  const openDetail = (entry: PanelEntry) => setDetailStack((current) => [...current, entry]);
+  // A form that created a record gives its page over to that record.
+  const replaceDetail = (ref: EntityRef) =>
+    setDetailStack((current) => [...current.slice(0, -1), ref]);
   const closeDetail = useCallback(() => setDetailStack([]), []);
   const backDetail = () => setDetailStack((current) => current.slice(0, -1));
 
@@ -365,7 +369,7 @@ export function Workspace({
           onForget={forget}
         />
       ) : canEdit ? (
-        <ManageView catalogs={catalogs} onChanged={() => void refresh()} />
+        <ManageView catalogs={catalogs} onOpen={openDetail} onChanged={() => void refresh()} />
       ) : null}
 
       {askingLocation && (
@@ -374,7 +378,9 @@ export function Workspace({
 
       <DetailPanel
         stack={detailStack}
+        catalogs={catalogs}
         onOpen={openDetail}
+        onReplace={replaceDetail}
         onBack={backDetail}
         onClose={closeDetail}
         onChanged={() => void refresh()}
