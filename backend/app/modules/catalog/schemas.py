@@ -162,6 +162,7 @@ class MicroorganismItem(ORMModel):
     id: int
     scientific_name: str
     common_name: str | None
+    description: str | None = None
 
 
 class ResearcherItem(ORMModel):
@@ -277,6 +278,81 @@ class InstitutionAnalysisCreate(BaseModel):
     availability: Literal["available", "limited", "unavailable", "archived"] = "available"
 
     _tidy_text = field_validator("*", mode="before")(_blank_to_none)
+
+
+class _PartialUpdate(BaseModel):
+    """A change to an existing record: only the fields sent are touched.
+
+    A field the record cannot be without may be left out, but not cleared.
+    """
+
+    _required: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def required_fields_stay_filled(self):
+        cleared = [
+            name
+            for name in self._required
+            if name in self.model_fields_set and getattr(self, name) is None
+        ]
+        if cleared:
+            raise ValueError(f"{', '.join(cleared)} cannot be empty")
+        return self
+
+    _tidy_text = field_validator("*", mode="before")(_blank_to_none)
+
+
+class InstitutionUpdate(_PartialUpdate):
+    _required = ("name", "city", "country", "status")
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    address: str | None = Field(default=None, max_length=300)
+    city: str | None = Field(default=None, min_length=1, max_length=120)
+    country: str | None = Field(default=None, min_length=1, max_length=120)
+    website: str | None = Field(default=None, max_length=500)
+    contact_email: str | None = Field(default=None, max_length=320)
+    status: Literal["draft", "active", "archived"] | None = None
+
+
+class MicroorganismUpdate(_PartialUpdate):
+    _required = ("scientific_name",)
+
+    scientific_name: str | None = Field(default=None, min_length=1, max_length=240)
+    common_name: str | None = Field(default=None, max_length=240)
+    description: str | None = None
+
+
+class ResearcherUpdate(_PartialUpdate):
+    _required = ("full_name", "status")
+
+    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+    title: str | None = Field(default=None, max_length=160)
+    email: str | None = Field(default=None, max_length=320)
+    orcid: str | None = Field(default=None, max_length=40)
+    expertise: str | None = None
+    status: Literal["active", "inactive", "archived"] | None = None
+
+
+class InstitutionInstrumentUpdate(_PartialUpdate):
+    _required = ("instrument_type_id", "status")
+
+    instrument_type_id: int | None = None
+    display_name: str | None = Field(default=None, max_length=200)
+    manufacturer: str | None = Field(default=None, max_length=160)
+    model: str | None = Field(default=None, max_length=160)
+    access_notes: str | None = None
+    status: Literal["operational", "maintenance", "unavailable", "archived"] | None = None
+
+
+class InstitutionAnalysisUpdate(_PartialUpdate):
+    _required = ("analysis_type_id", "availability")
+
+    analysis_type_id: int | None = None
+    public_name: str | None = Field(default=None, max_length=240)
+    description: str | None = None
+    turnaround_days: int | None = Field(default=None, gt=0)
+    availability: Literal["available", "limited", "unavailable", "archived"] | None = None
 
 
 class AnalysisInstrumentLinkCreate(BaseModel):

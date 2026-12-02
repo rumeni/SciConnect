@@ -32,13 +32,18 @@ from app.modules.catalog.schemas import (
     FilterOption,
     FilterOptions,
     InstitutionAnalysisCreate,
+    InstitutionAnalysisUpdate,
     InstitutionCreate,
     InstitutionInstrumentCreate,
+    InstitutionInstrumentUpdate,
     InstitutionSummary,
+    InstitutionUpdate,
     InstrumentMatch,
     MicroorganismCreate,
+    MicroorganismUpdate,
     ResearcherCreate,
     ResearcherMatch,
+    ResearcherUpdate,
     TargetMatch,
 )
 
@@ -478,6 +483,107 @@ def create_institution_analysis(
         raise ConflictError("This institution already offers that analysis type")
     record = InstitutionAnalysis(**payload.model_dump())
     db.add(record)
+    db.flush()
+    return record
+
+
+# --- Editing ----------------------------------------------------------------
+# Only the fields sent are changed. What a record belongs to (its institution)
+# never changes here, so every link it already has stays valid.
+
+_ADDRESS_FIELDS = ("address", "city", "country")
+
+
+def _apply(record, changes: dict) -> None:
+    for name, value in changes.items():
+        setattr(record, name, value)
+
+
+def update_institution(
+    db: Session,
+    institution_id: int,
+    payload: InstitutionUpdate,
+    geocoder: Geocoder = no_geocoder,
+) -> Institution:
+    """Change an institution. Its slug stays, so links to it keep working.
+
+    A changed address is looked up again; when it cannot be placed the old
+    coordinates are dropped rather than left pointing at the previous address.
+    """
+    institution = _get_or_404(db, Institution, institution_id, "Institution")
+    changes = payload.model_dump(exclude_unset=True)
+    moved = any(
+        name in changes and changes[name] != getattr(institution, name)
+        for name in _ADDRESS_FIELDS
+    )
+    _apply(institution, changes)
+    if moved:
+        located = locate(institution, geocoder)
+        institution.latitude = located.latitude if located else None
+        institution.longitude = located.longitude if located else None
+    db.flush()
+    return institution
+
+
+def update_microorganism(
+    db: Session, microorganism_id: int, payload: MicroorganismUpdate
+) -> Microorganism:
+    record = _get_or_404(db, Microorganism, microorganism_id, "Microorganism")
+    changes = payload.model_dump(exclude_unset=True)
+    name = changes.get("scientific_name")
+    if name and name != record.scientific_name:
+        clash = select(Microorganism.id).where(
+            Microorganism.scientific_name == name, Microorganism.id != microorganism_id
+        )
+        if db.scalar(clash) is not None:
+            raise ConflictError(f"Microorganism '{name}' already exists")
+    _apply(record, changes)
+    db.flush()
+    return record
+
+
+def update_researcher(db: Session, researcher_id: int, payload: ResearcherUpdate) -> Researcher:
+    record = _get_or_404(db, Researcher, researcher_id, "Researcher")
+    changes = payload.model_dump(exclude_unset=True)
+    orcid = changes.get("orcid")
+    if orcid and orcid != record.orcid:
+        clash = select(Researcher.id).where(
+            Researcher.orcid == orcid, Researcher.id != researcher_id
+        )
+        if db.scalar(clash) is not None:
+            raise ConflictError(f"A researcher with ORCID '{orcid}' already exists")
+    _apply(record, changes)
+    db.flush()
+    return record
+
+
+def update_institution_instrument(
+    db: Session, instrument_id: int, payload: InstitutionInstrumentUpdate
+) -> InstitutionInstrument:
+    record = _get_or_404(db, InstitutionInstrument, instrument_id, "Institution instrument")
+    changes = payload.model_dump(exclude_unset=True)
+    if "instrument_type_id" in changes:
+        _get_or_404(db, InstrumentType, changes["instrument_type_id"], "Instrument type")
+    _apply(record, changes)
+    db.flush()
+    return record
+
+
+def update_institution_analysis(
+    db: Session, analysis_id: int, payload: InstitutionAnalysisUpdate
+) -> InstitutionAnalysis:
+    record = _get_or_404(db, InstitutionAnalysis, analysis_id, "Institution analysis")
+    changes = payload.model_dump(exclude_unset=True)
+    type_id = changes.get("analysis_type_id")
+    if type_id is not None and type_id != record.analysis_type_id:
+        _get_or_404(db, AnalysisType, type_id, "Analysis type")
+        duplicate = select(InstitutionAnalysis.id).where(
+            InstitutionAnalysis.institution_id == record.institution_id,
+            InstitutionAnalysis.analysis_type_id == type_id,
+        )
+        if db.scalar(duplicate) is not None:
+            raise ConflictError("This institution already offers that analysis type")
+    _apply(record, changes)
     db.flush()
     return record
 

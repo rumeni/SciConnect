@@ -344,15 +344,6 @@ const en = {
   "detail.remove.researcher": "They stop performing this offering. Both records stay.",
 
   // --- Add & connect ---------------------------------------------------------
-  "manage.catalog": "Catalog entries",
-  "manage.catalog.hint":
-    "Shared vocabulary and organizations. Everything else is attached to these.",
-  "manage.capabilities": "Institution capabilities",
-  "manage.capabilities.hint":
-    "Concrete instrument units and analysis offerings belonging to one institution.",
-  "manage.connections": "Connections",
-  "manage.connections.hint":
-    "An analysis is only searchable through an instrument, organism or researcher once the relationship is stated here. Only records from the same institution can be connected.",
   "manage.removing": "Removing",
   "manage.removing.hint":
     "Disconnecting ends a relationship and keeps both records. Deleting removes a record, and is refused while anything still depends on it.",
@@ -364,31 +355,16 @@ const en = {
   "manage.institution.created": "Created {name}",
   "manage.institution.createdNoMap": "Created {name}, but the address could not be placed on a map",
 
-  "manage.instrumentType.title": "Instrument type",
-  "manage.instrumentType.hint": "A normalized concept such as Real-Time PCR System.",
-  "manage.instrumentType.submit": "Create instrument type",
-  "manage.analysisType.title": "Analysis type",
-  "manage.analysisType.hint": "A normalized concept such as Whole Genome Sequencing.",
-  "manage.analysisType.submit": "Create analysis type",
   "manage.created": "Created {name}",
 
-  "manage.organism.title": "Target organism",
-  "manage.organism.hint":
-    "A microorganism an analysis can detect, identify or otherwise process.",
   "manage.organism.submit": "Create organism",
 
-  "manage.researcher.title": "Researcher",
-  "manage.researcher.hint": "A researcher belongs to exactly one institution.",
   "manage.researcher.submit": "Create researcher",
 
   "manage.instrument.title": "Institution instrument",
-  "manage.instrument.hint": "A concrete instrument unit owned by one institution.",
   "manage.instrument.submit": "Create instrument",
   "manage.instrument.created": "Instrument added to the institution",
 
-  "manage.analysis.title": "Institution analysis",
-  "manage.analysis.hint":
-    "A concrete service offered by one institution. One offering per analysis type.",
   "manage.analysis.submit": "Create analysis offering",
   "manage.analysis.created": "Analysis offering created",
 
@@ -429,7 +405,6 @@ const en = {
   "manage.pick.kind": "Select a kind",
   "manage.pick.record": "Select a record",
   "manage.pick.kindFirst": "Choose a kind first",
-  "manage.pick.offering": "Select an analysis offering",
   "manage.pick.instrument": "Select an instrument",
   "manage.pick.organism": "Select a target organism",
   "manage.pick.researcher": "Select a researcher",
@@ -449,8 +424,6 @@ const en = {
   "role.contributor": "contributor",
   "role.contact": "contact",
 
-  "connect.picker": "Analysis offering to connect",
-  "connect.pickFirst": "Select an analysis offering to connect it to other records.",
   "connect.instrument.title": "Use an instrument",
   "connect.instrument.hint": "Only instruments owned by the same institution can be used.",
   "connect.instrument.submit": "Link instrument",
@@ -467,9 +440,7 @@ const en = {
   "connect.researcher.empty": "This institution has no researchers yet.",
   "connect.researcher.done": "Researcher linked",
   "connect.unnamedInstrument": "Instrument {id}",
-  "connect.unnamedAnalysis": "Analysis {id}",
   "connect.unnamedOffering": "Offering {id}",
-  "connect.unnamedInstitution": "Institution {id}",
 
   "current.title": "Current connections",
   "current.hint":
@@ -500,6 +471,58 @@ const en = {
   // front of it, and the symbol sidesteps that without reading oddly.
   "api.retry": "Try again in {seconds} s.",
   "api.requestFailed": "Request failed ({status})",
+  // --- Institution builder ---------------------------------------------
+  "wizard.title": "Institution builder",
+  "wizard.hint": "Enter an institution one step at a time: first the institution, then its instruments, the target organisms, its researchers and finally the analyses it offers. Pick an existing institution to add to it or change what is already there.",
+  "wizard.pickInstitution": "Institution to work on",
+  "wizard.newInstitution": "+ New institution",
+  "wizard.progress": "Steps",
+  "wizard.step.institution": "Institution",
+  "wizard.step.instruments": "Instruments",
+  "wizard.step.organisms": "Microorganisms",
+  "wizard.step.researchers": "Researchers",
+  "wizard.step.analyses": "Analyses",
+  "wizard.step.review": "Review",
+  "wizard.previous": "← Back",
+  "wizard.next": "Next: {step} →",
+  "wizard.saveFirst": "Save the institution first; the next steps add records to it.",
+  "wizard.loadFailed": "Could not load this record.",
+  "wizard.saveChanges": "Save changes",
+  "wizard.saved": "Saved {name}",
+  "wizard.removed": "Deleted",
+  "wizard.existing": "Already entered ({count})",
+  "wizard.edit": "Edit",
+  "wizard.cancelEdit": "Cancel editing",
+  "wizard.confirmDelete": "Confirm delete",
+  "wizard.connections": "Connections",
+  "wizard.connectionsFor": "What {name} needs",
+  "wizard.newType": "+ Type not in the list? Add it",
+  "wizard.newTypeName": "New type name",
+  "wizard.addType": "Add type",
+  "wizard.days": "{days} d",
+  "wizard.institution.newTitle": "New institution",
+  "wizard.institution.editTitle": "Institution details",
+  "wizard.institution.create": "Create and continue",
+  "wizard.instruments.hint": "Concrete instrument units this institution owns. Analyses can later use only these.",
+  "wizard.instrument.newTitle": "Add an instrument",
+  "wizard.instrument.editTitle": "Edit instrument",
+  "wizard.instrument.saved": "Instrument saved",
+  "wizard.organisms.hint": "Target organisms are shared by every institution. Add any your analyses detect that are not listed yet.",
+  "wizard.organism.newTitle": "Add a microorganism",
+  "wizard.organism.editTitle": "Edit microorganism",
+  "wizard.researchers.hint": "People employed at this institution. Analyses can later be assigned only to them.",
+  "wizard.researcher.newTitle": "Add a researcher",
+  "wizard.researcher.editTitle": "Edit researcher",
+  "wizard.analyses.hint": "The analyses this institution offers. Open an analysis's connections to choose the instruments it uses, the organisms it detects and who performs it.",
+  "wizard.analyses.empty": "This institution offers no analyses yet.",
+  "wizard.analysis.newTitle": "Add an analysis",
+  "wizard.analysis.newHint": "After saving, its connections open below so you can link instruments, organisms and researchers.",
+  "wizard.analysis.editTitle": "Edit analysis",
+  "wizard.analysis.saved": "Analysis saved",
+  "wizard.review.noMap": "not placed on the map",
+  "wizard.review.none": "Nothing yet.",
+  "wizard.finish": "Done — start another institution",
+  "status.inactive": "inactive",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -820,15 +843,6 @@ const sr: Record<MessageKey, string> = {
   "detail.remove.researcher": "Prestaje da izvodi ovu ponudu. Oba zapisa ostaju.",
 
   // --- Add & connect ---------------------------------------------------------
-  "manage.catalog": "Stavke kataloga",
-  "manage.catalog.hint":
-    "Zajednički pojmovnik i organizacije. Sve ostalo se vezuje za njih.",
-  "manage.capabilities": "Mogućnosti ustanove",
-  "manage.capabilities.hint":
-    "Konkretni primerci instrumenata i ponuđene analize koji pripadaju jednoj ustanovi.",
-  "manage.connections": "Veze",
-  "manage.connections.hint":
-    "Analiza je pretraživa preko instrumenta, organizma ili istraživača tek kada se ovde navede ta veza. Povezati se mogu samo zapisi iz iste ustanove.",
   "manage.removing": "Uklanjanje",
   "manage.removing.hint":
     "Raskidanje veze prekida odnos, a oba zapisa ostaju. Brisanje uklanja zapis i odbija se dok god nešto zavisi od njega.",
@@ -841,31 +855,16 @@ const sr: Record<MessageKey, string> = {
   "manage.institution.createdNoMap":
     "Kreirano: {name}, ali adresa nije mogla da se postavi na mapu",
 
-  "manage.instrumentType.title": "Tip instrumenta",
-  "manage.instrumentType.hint": "Normalizovan pojam, na primer Real-Time PCR sistem.",
-  "manage.instrumentType.submit": "Kreiraj tip instrumenta",
-  "manage.analysisType.title": "Tip analize",
-  "manage.analysisType.hint": "Normalizovan pojam, na primer sekvenciranje celog genoma.",
-  "manage.analysisType.submit": "Kreiraj tip analize",
   "manage.created": "Kreirano: {name}",
 
-  "manage.organism.title": "Ciljni organizam",
-  "manage.organism.hint":
-    "Mikroorganizam koji analiza može da detektuje, identifikuje ili na drugi način obradi.",
   "manage.organism.submit": "Kreiraj organizam",
 
-  "manage.researcher.title": "Istraživač",
-  "manage.researcher.hint": "Istraživač pripada tačno jednoj ustanovi.",
   "manage.researcher.submit": "Kreiraj istraživača",
 
   "manage.instrument.title": "Instrument ustanove",
-  "manage.instrument.hint": "Konkretan primerak instrumenta u vlasništvu jedne ustanove.",
   "manage.instrument.submit": "Kreiraj instrument",
   "manage.instrument.created": "Instrument je dodat ustanovi",
 
-  "manage.analysis.title": "Analiza ustanove",
-  "manage.analysis.hint":
-    "Konkretna usluga koju nudi jedna ustanova. Jedna ponuda po tipu analize.",
   "manage.analysis.submit": "Kreiraj ponuđenu analizu",
   "manage.analysis.created": "Ponuđena analiza je kreirana",
 
@@ -906,7 +905,6 @@ const sr: Record<MessageKey, string> = {
   "manage.pick.kind": "Izaberite vrstu",
   "manage.pick.record": "Izaberite zapis",
   "manage.pick.kindFirst": "Prvo izaberite vrstu",
-  "manage.pick.offering": "Izaberite ponuđenu analizu",
   "manage.pick.instrument": "Izaberite instrument",
   "manage.pick.organism": "Izaberite ciljni organizam",
   "manage.pick.researcher": "Izaberite istraživača",
@@ -926,8 +924,6 @@ const sr: Record<MessageKey, string> = {
   "role.contributor": "saradnik",
   "role.contact": "kontakt",
 
-  "connect.picker": "Ponuđena analiza koja se povezuje",
-  "connect.pickFirst": "Izaberite ponuđenu analizu da biste je povezali sa drugim zapisima.",
   "connect.instrument.title": "Koristi instrument",
   "connect.instrument.hint": "Mogu se koristiti samo instrumenti iste ustanove.",
   "connect.instrument.submit": "Poveži instrument",
@@ -944,9 +940,7 @@ const sr: Record<MessageKey, string> = {
   "connect.researcher.empty": "Ova ustanova još nema istraživače.",
   "connect.researcher.done": "Istraživač je povezan",
   "connect.unnamedInstrument": "Instrument {id}",
-  "connect.unnamedAnalysis": "Analiza {id}",
   "connect.unnamedOffering": "Ponuda {id}",
-  "connect.unnamedInstitution": "Ustanova {id}",
 
   "current.title": "Postojeće veze",
   "current.hint": "Raskidanje veze uklanja samo odnos. Oba zapisa ostaju u katalogu.",
@@ -974,6 +968,58 @@ const sr: Record<MessageKey, string> = {
   "api.tooMany": "Previše zahteva u kratkom vremenu.",
   "api.retry": "Pokušajte ponovo za {seconds} s.",
   "api.requestFailed": "Zahtev nije uspeo ({status})",
+  // --- Institution builder ---------------------------------------------
+  "wizard.title": "Unos ustanove",
+  "wizard.hint": "Unesite ustanovu korak po korak: prvo ustanovu, zatim njene instrumente, ciljne mikroorganizme, istraživače i na kraju analize koje nudi. Izaberite postojeću ustanovu da biste joj dodali ili izmenili podatke.",
+  "wizard.pickInstitution": "Ustanova na kojoj radite",
+  "wizard.newInstitution": "+ Nova ustanova",
+  "wizard.progress": "Koraci",
+  "wizard.step.institution": "Ustanova",
+  "wizard.step.instruments": "Instrumenti",
+  "wizard.step.organisms": "Mikroorganizmi",
+  "wizard.step.researchers": "Istraživači",
+  "wizard.step.analyses": "Analize",
+  "wizard.step.review": "Pregled",
+  "wizard.previous": "← Nazad",
+  "wizard.next": "Dalje: {step} →",
+  "wizard.saveFirst": "Prvo sačuvajte ustanovu; sledeći koraci joj dodaju zapise.",
+  "wizard.loadFailed": "Zapis nije mogao da se učita.",
+  "wizard.saveChanges": "Sačuvaj izmene",
+  "wizard.saved": "Sačuvano: {name}",
+  "wizard.removed": "Obrisano",
+  "wizard.existing": "Već uneto ({count})",
+  "wizard.edit": "Izmeni",
+  "wizard.cancelEdit": "Otkaži izmenu",
+  "wizard.confirmDelete": "Potvrdi brisanje",
+  "wizard.connections": "Veze",
+  "wizard.connectionsFor": "Šta je potrebno za: {name}",
+  "wizard.newType": "+ Tipa nema na listi? Dodajte ga",
+  "wizard.newTypeName": "Naziv novog tipa",
+  "wizard.addType": "Dodaj tip",
+  "wizard.days": "{days} d",
+  "wizard.institution.newTitle": "Nova ustanova",
+  "wizard.institution.editTitle": "Podaci o ustanovi",
+  "wizard.institution.create": "Kreiraj i nastavi",
+  "wizard.instruments.hint": "Konkretni instrumenti koje ustanova poseduje. Analize kasnije mogu da koriste samo njih.",
+  "wizard.instrument.newTitle": "Dodaj instrument",
+  "wizard.instrument.editTitle": "Izmeni instrument",
+  "wizard.instrument.saved": "Instrument sačuvan",
+  "wizard.organisms.hint": "Ciljni organizmi su zajednički za sve ustanove. Dodajte one koje vaše analize detektuju, a još nisu na listi.",
+  "wizard.organism.newTitle": "Dodaj mikroorganizam",
+  "wizard.organism.editTitle": "Izmeni mikroorganizam",
+  "wizard.researchers.hint": "Zaposleni u ovoj ustanovi. Analize se kasnije mogu dodeliti samo njima.",
+  "wizard.researcher.newTitle": "Dodaj istraživača",
+  "wizard.researcher.editTitle": "Izmeni istraživača",
+  "wizard.analyses.hint": "Analize koje ova ustanova nudi. Otvorite veze analize da izaberete instrumente koje koristi, organizme koje detektuje i ko je izvodi.",
+  "wizard.analyses.empty": "Ova ustanova još ne nudi analize.",
+  "wizard.analysis.newTitle": "Dodaj analizu",
+  "wizard.analysis.newHint": "Posle čuvanja ispod se otvaraju njene veze, da povežete instrumente, organizme i istraživače.",
+  "wizard.analysis.editTitle": "Izmeni analizu",
+  "wizard.analysis.saved": "Analiza sačuvana",
+  "wizard.review.noMap": "nije postavljena na mapu",
+  "wizard.review.none": "Još ništa.",
+  "wizard.finish": "Gotovo — unesi drugu ustanovu",
+  "status.inactive": "neaktivno",
 };
 
 const TABLES: Record<Lang, Record<MessageKey, string>> = { en, sr };

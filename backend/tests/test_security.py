@@ -13,6 +13,7 @@ WRITES = [
     ("POST", "/api/v1/catalog/analysis-types", {"name": "Sequencing"}),
     ("POST", "/api/v1/catalog/microorganisms", {"scientific_name": "E. coli"}),
     ("POST", "/api/v1/catalog/institutions", {"name": "Institute", "city": "Novi Sad"}),
+    ("PATCH", "/api/v1/catalog/institutions/1", {"name": "Renamed"}),
     ("DELETE", "/api/v1/catalog/institutions/1", None),
     ("DELETE", "/api/v1/catalog/researchers/1", None),
     ("DELETE", "/api/v1/institution-analyses/1/instruments/1", None),

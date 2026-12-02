@@ -1,0 +1,218 @@
+"""Editing records in place: only the fields sent change, and nothing is orphaned."""
+
+from fastapi.testclient import TestClient
+
+from app.modules.catalog.geocoding import Location
+
+
+def _create(client: TestClient, path: str, payload: dict) -> dict:
+    response = client.post(f"/api/v1{path}", json=payload)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _patch(client: TestClient, path: str, payload: dict):
+    return client.patch(f"/api/v1{path}", json=payload)
+
+
+def _institution(client: TestClient, name: str = "Edit Institute") -> dict:
+    return _create(
+        client,
+        "/catalog/institutions",
+        {"name": name, "city": "Belgrade", "country": "Serbia", "website": "https://a.example.org"},
+    )
+
+
+def test_an_institution_changes_only_the_fields_sent(client: TestClient) -> None:
+    institution = _institution(client)
+
+    response = _patch(
+        client, f"/catalog/institutions/{institution['id']}", {"description": "Now described"}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["description"] == "Now described"
+    assert body["name"] == "Edit Institute"
+    assert body["website"] == "https://a.example.org"
+    assert body["slug"] == institution["slug"]
+
+
+def test_a_renamed_institution_keeps_its_slug(client: TestClient) -> None:
+    institution = _institution(client)
+
+    body = _patch(
+        client, f"/catalog/institutions/{institution['id']}", {"name": "Another Name"}
+    ).json()
+
+    assert body["name"] == "Another Name"
+    assert body["slug"] == institution["slug"]
+
+
+def test_a_required_field_cannot_be_cleared(client: TestClient) -> None:
+    institution = _institution(client)
+
+    response = _patch(client, f"/catalog/institutions/{institution['id']}", {"city": "  "})
+
+    assert response.status_code == 422
+
+
+def test_an_optional_field_can_be_cleared(client: TestClient) -> None:
+    institution = _institution(client)
+
+    body = _patch(
+        client, f"/catalog/institutions/{institution['id']}", {"website": ""}
+    ).json()
+
+    assert body["website"] is None
+
+
+def test_a_moved_institution_is_looked_up_again(client: TestClient, use_geocoder) -> None:
+    institution = _institution(client)
+    asked = use_geocoder(Location(latitude=45.25, longitude=19.84, label="Stub"))
+
+    body = _patch(
+        client, f"/catalog/institutions/{institution['id']}", {"city": "Novi Sad"}
+    ).json()
+
+    assert asked == ["Novi Sad, Serbia"]
+    assert (body["latitude"], body["longitude"]) == (45.25, 19.84)
+
+
+def test_a_move_that_cannot_be_placed_drops_the_old_coordinates(
+    client: TestClient, use_geocoder
+) -> None:
+    use_geocoder(Location(latitude=44.8, longitude=20.46, label="Stub"))
+    institution = _institution(client)
+    assert institution["latitude"] == 44.8
+    use_geocoder(None)
+
+    body = _patch(
+        client, f"/catalog/institutions/{institution['id']}", {"address": "Nowhere 1"}
+    ).json()
+
+    assert body["latitude"] is None
+    assert body["longitude"] is None
+
+
+def test_an_unchanged_address_is_not_looked_up(client: TestClient, use_geocoder) -> None:
+    institution = _institution(client)
+    asked = use_geocoder(Location(latitude=1, longitude=1, label="Stub"))
+
+    _patch(client, f"/catalog/institutions/{institution['id']}", {"city": "Belgrade"})
+
+    assert asked == []
+
+
+def test_editing_a_missing_record_is_404(client: TestClient) -> None:
+    assert _patch(client, "/catalog/institutions/9999", {"name": "X"}).status_code == 404
+    assert _patch(client, "/catalog/researchers/9999", {"full_name": "X"}).status_code == 404
+
+
+def test_a_researcher_is_edited_and_orcid_stays_unique(client: TestClient) -> None:
+    institution = _institution(client)
+    first = _create(
+        client,
+        "/catalog/researchers",
+        {"institution_id": institution["id"], "full_name": "Ana", "orcid": "0000-0001"},
+    )
+    second = _create(
+        client,
+        "/catalog/researchers",
+        {"institution_id": institution["id"], "full_name": "Bojan"},
+    )
+
+    renamed = _patch(client, f"/catalog/researchers/{first['id']}", {"title": "Dr"})
+    clash = _patch(client, f"/catalog/researchers/{second['id']}", {"orcid": "0000-0001"})
+
+    assert renamed.status_code == 200
+    assert renamed.json()["title"] == "Dr"
+    assert renamed.json()["orcid"] == "0000-0001"
+    assert clash.status_code == 409
+
+
+def test_an_instrument_can_change_type_and_status(client: TestClient) -> None:
+    institution = _institution(client)
+    pcr = _create(client, "/catalog/instrument-types", {"name": "PCR"})
+    ms = _create(client, "/catalog/instrument-types", {"name": "MS"})
+    instrument = _create(
+        client,
+        "/catalog/institution-instruments",
+        {"institution_id": institution["id"], "instrument_type_id": pcr["id"]},
+    )
+
+    body = _patch(
+        client,
+        f"/catalog/institution-instruments/{instrument['id']}",
+        {"instrument_type_id": ms["id"], "status": "maintenance"},
+    ).json()
+
+    assert body["instrument_type_id"] == ms["id"]
+    assert body["status"] == "maintenance"
+    assert body["institution_id"] == institution["id"]
+
+
+def test_an_instrument_cannot_point_at_a_missing_type(client: TestClient) -> None:
+    institution = _institution(client)
+    pcr = _create(client, "/catalog/instrument-types", {"name": "PCR"})
+    instrument = _create(
+        client,
+        "/catalog/institution-instruments",
+        {"institution_id": institution["id"], "instrument_type_id": pcr["id"]},
+    )
+
+    response = _patch(
+        client,
+        f"/catalog/institution-instruments/{instrument['id']}",
+        {"instrument_type_id": 9999},
+    )
+
+    assert response.status_code == 404
+
+
+def test_an_analysis_cannot_take_a_type_its_institution_already_offers(
+    client: TestClient,
+) -> None:
+    institution = _institution(client)
+    pcr = _create(client, "/catalog/analysis-types", {"name": "PCR analysis"})
+    culture = _create(client, "/catalog/analysis-types", {"name": "Culture"})
+    first = _create(
+        client,
+        "/catalog/institution-analyses",
+        {"institution_id": institution["id"], "analysis_type_id": pcr["id"]},
+    )
+    _create(
+        client,
+        "/catalog/institution-analyses",
+        {"institution_id": institution["id"], "analysis_type_id": culture["id"]},
+    )
+
+    clash = _patch(
+        client, f"/catalog/institution-analyses/{first['id']}", {"analysis_type_id": culture["id"]}
+    )
+    edited = _patch(
+        client,
+        f"/catalog/institution-analyses/{first['id']}",
+        {"turnaround_days": 3, "availability": "limited"},
+    )
+
+    assert clash.status_code == 409
+    assert edited.status_code == 200
+    assert edited.json()["turnaround_days"] == 3
+    assert edited.json()["availability"] == "limited"
+
+
+def test_a_microorganism_is_renamed_but_not_onto_another(client: TestClient) -> None:
+    first = _create(client, "/catalog/microorganisms", {"scientific_name": "E. coli"})
+    _create(client, "/catalog/microorganisms", {"scientific_name": "S. aureus"})
+
+    edited = _patch(
+        client, f"/catalog/microorganisms/{first['id']}", {"common_name": "Coli"}
+    )
+    clash = _patch(
+        client, f"/catalog/microorganisms/{first['id']}", {"scientific_name": "S. aureus"}
+    )
+
+    assert edited.status_code == 200
+    assert edited.json()["common_name"] == "Coli"
+    assert clash.status_code == 409

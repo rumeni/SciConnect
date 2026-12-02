@@ -81,6 +81,7 @@ export function CreateForm({
   onSubmit,
   onDone,
   children,
+  actions,
 }: {
   title: string;
   hint?: string;
@@ -88,6 +89,8 @@ export function CreateForm({
   onSubmit: () => Promise<string>;
   onDone: () => void;
   children: ReactNode;
+  /** Further buttons shown beside the submit button, such as a cancel. */
+  actions?: ReactNode;
 }) {
   const t = useT();
   const [status, setStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
@@ -120,6 +123,7 @@ export function CreateForm({
         <button className="primary" type="submit" disabled={busy}>
           {busy ? t("common.saving") : submitLabel}
         </button>
+        {actions}
         {status && (
           <span className={status.kind === "ok" ? "form-ok" : "form-error"}>
             {status.message}

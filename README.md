@@ -180,7 +180,7 @@ on the relationship:
 
 The **Add & connect** tab can also take things apart.
 
-Selecting an analysis offering lists its current connections, each with a
+Opening an analysis offering's connections lists the current ones, each with a
 `Disconnect` button. Disconnecting removes only the relationship: the instrument
 is still owned, the organism still in the catalogue, the researcher still
 employed.
@@ -312,11 +312,24 @@ storage so the view survives a reload, and `Forget my location` clears it.
 
 ## Adding data
 
-The React application has an **Add & connect** tab, and the API exposes the same
-operations: `POST` endpoints create institutions, instrument types, analysis
-types, target organisms, researchers, institution instruments and institution
-analysis offerings, and three link endpoints connect an analysis offering to an
-instrument, a target organism or a researcher.
+The React application has an **Add & connect** tab that enters an institution
+one step at a time: the institution, then its instruments, target organisms,
+researchers and analysis offerings, and finally a review. Each step lists what
+is already entered with `Edit` and `Delete` beside every row, so picking an
+existing institution in the same screens adds to it or changes it. A new
+analysis offering opens straight onto what it needs next: the instruments it
+uses, the organisms it detects and who performs it. A missing instrument or
+analysis type can be added from inside the form that needs it.
+
+The API exposes the same operations: `POST` endpoints create institutions,
+instrument types, analysis types, target organisms, researchers, institution
+instruments and institution analysis offerings, and three link endpoints
+connect an analysis offering to an instrument, a target organism or a
+researcher. `PATCH` on an institution, target organism, researcher, institution
+instrument or analysis offering changes only the fields sent; what a record
+belongs to cannot be changed, and an institution keeps its slug when renamed.
+A changed address is looked up again, and an institution whose new address
+cannot be placed loses its old map position rather than keeping a wrong one.
 
 Relationships are never inferred. An analysis offering only becomes searchable
 through an instrument, organism or researcher after the corresponding link is

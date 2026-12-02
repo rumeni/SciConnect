@@ -129,6 +129,14 @@ function post<T>(path: string, payload: unknown): Promise<T> {
   });
 }
 
+function patch<T>(path: string, payload: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...adminHeaders() },
+    body: JSON.stringify(payload),
+  });
+}
+
 export const api = {
   /**
    * Ask the server whether a key opens the catalog for writing. Sent before the
@@ -186,6 +194,17 @@ export const api = {
     post<InstitutionInstrument>("/api/v1/catalog/institution-instruments", payload),
   createInstitutionAnalysis: (payload: unknown) =>
     post<InstitutionAnalysis>("/api/v1/catalog/institution-analyses", payload),
+
+  updateInstitution: (id: number, payload: unknown) =>
+    patch<CreatedInstitution>(`/api/v1/catalog/institutions/${id}`, payload),
+  updateMicroorganism: (id: number, payload: unknown) =>
+    patch<Microorganism>(`/api/v1/catalog/microorganisms/${id}`, payload),
+  updateResearcher: (id: number, payload: unknown) =>
+    patch<Researcher>(`/api/v1/catalog/researchers/${id}`, payload),
+  updateInstitutionInstrument: (id: number, payload: unknown) =>
+    patch<InstitutionInstrument>(`/api/v1/catalog/institution-instruments/${id}`, payload),
+  updateInstitutionAnalysis: (id: number, payload: unknown) =>
+    patch<InstitutionAnalysis>(`/api/v1/catalog/institution-analyses/${id}`, payload),
 
   linkInstrument: (analysisId: number, payload: unknown) =>
     post<unknown>(`/api/v1/institution-analyses/${analysisId}/instruments`, payload),
