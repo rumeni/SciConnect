@@ -442,6 +442,7 @@ const en = {
   "api.requestFailed": "Request failed ({status})",
   // --- Side-panel forms ------------------------------------------------
   "choice.typeToSearch": "Type to search, or pick from the list",
+  "choice.noneToPick": "There is nothing to pick. Add a record of this kind first.",
   "choice.pickFromList": "Pick one of the suggestions from the list.",
   "panel.new": "New record",
   "panel.create.institution": "Create institution",
@@ -942,6 +943,7 @@ const sr: Record<MessageKey, string> = {
   "api.requestFailed": "Zahtev nije uspeo ({status})",
   // --- Side-panel forms ------------------------------------------------
   "choice.typeToSearch": "Upišite za pretragu ili izaberite sa liste",
+  "choice.noneToPick": "Nema ničega za izbor. Prvo dodajte zapis ove vrste.",
   "choice.pickFromList": "Izaberite jedan od predloga sa liste.",
   "panel.new": "Novi zapis",
   "panel.create.institution": "Kreiraj ustanovu",

@@ -89,9 +89,10 @@ export function SearchSelect({
   const [active, setActive] = useState(0);
 
   // Keep the field in step with the choice, also when it is made elsewhere
-  // (a type just added) or cleared (after a link was saved).
+  // (a type just added) or cleared (after a link was saved). A choice cleared
+  // by typing into the field is not one of those: the typed text stays.
   useEffect(() => {
-    setText(selectedLabel);
+    if (value || document.activeElement !== field.current) setText(selectedLabel);
   }, [value, selectedLabel]);
 
   const matches = useMemo(
@@ -99,10 +100,19 @@ export function SearchSelect({
     [options, text, selectedLabel, value],
   );
 
-  // Typed text that was not picked is not a value: say so if the form is sent.
+  const empty = options.length === 0;
+
+  // Typed text that was not picked is not a value, and a required field with
+  // nothing to pick cannot be filled: either stops the form, with a reason.
   useEffect(() => {
-    field.current?.setCustomValidity(text && !value ? t("choice.pickFromList") : "");
-  }, [text, value, t]);
+    field.current?.setCustomValidity(
+      text && !value
+        ? t("choice.pickFromList")
+        : required && empty && !value
+          ? t("choice.noneToPick")
+          : "",
+    );
+  }, [text, value, required, empty, t]);
 
   useEffect(() => {
     if (!open) return;
@@ -149,8 +159,7 @@ export function SearchSelect({
     else setText(selectedLabel);
   };
 
-  const empty = options.length === 0;
-  const showList = open && !empty && !disabled;
+  const showList = open && !disabled;
 
   return (
     <label className="combo">
@@ -167,7 +176,9 @@ export function SearchSelect({
           autoComplete="off"
           value={text}
           required={required}
-          disabled={disabled || empty}
+          // Not disabled when the list is empty: a disabled field is skipped by
+          // the browser's checks, and a required one would let the form through.
+          disabled={disabled}
           placeholder={empty ? t("search.noneAvailable") : (placeholder ?? t("choice.typeToSearch"))}
           onChange={(event) => type(event.target.value)}
           onFocus={(event) => {
