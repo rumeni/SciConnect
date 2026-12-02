@@ -115,8 +115,12 @@ export function PinMap({
     const instance = L.map(container.current, {
       center: placed ? [latitude, longitude] : UNPLACED_CENTER,
       zoom: placed ? 15 : 7,
-      scrollWheelZoom: true,
+      // Inside a scrolling form the wheel scrolls the form; it zooms the map
+      // only once the map was clicked, until the pointer leaves it.
+      scrollWheelZoom: false,
     });
+    instance.on("focus click", () => instance.scrollWheelZoom.enable());
+    instance.on("blur mouseout", () => instance.scrollWheelZoom.disable());
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',

@@ -217,7 +217,11 @@ export function InstitutionForm({ initial, onSaved, onCancel }: FormProps<Instit
         <fieldset className="pin-picker">
           <legend>{t("panel.pin.title")}</legend>
           <p className="form-hint">
-            {initial.location_manual ? t("panel.pin.manualHint") : t("panel.pin.hint")}
+            {initial.latitude === null
+              ? t("panel.pin.hintUnplaced")
+              : initial.location_manual
+                ? t("panel.pin.manualHint")
+                : t("panel.pin.hint")}
           </p>
           {relocate ? (
             <p className="form-note">{t("panel.pin.relocating")}</p>
@@ -252,6 +256,9 @@ export function InstitutionForm({ initial, onSaved, onCancel }: FormProps<Instit
                 />
               </div>
             </>
+          )}
+          {!relocate && initial.latitude !== null && latitude === "" && longitude === "" && (
+            <p className="form-note">{t("panel.pin.clearedNote")}</p>
           )}
           <div className="pin-actions">
             <button
@@ -304,17 +311,14 @@ function pinChange(
   longitude: string,
   initial: InstitutionDetailView,
 ): { latitude?: number | null; longitude?: number | null } {
-  if (
-    latitude.trim() === coordinate(initial.latitude) &&
-    longitude.trim() === coordinate(initial.longitude)
-  ) {
-    return {};
-  }
-  if (latitude.trim() === "" && longitude.trim() === "") {
-    return { latitude: null, longitude: null };
-  }
   const lat = toNumber(latitude);
   const lng = toNumber(longitude);
+  const empty = latitude.trim() === "" && longitude.trim() === "";
+  // Compared as numbers: 45.0 typed over a stored 45 is no change.
+  if (empty ? initial.latitude === null : lat === initial.latitude && lng === initial.longitude) {
+    return {};
+  }
+  if (empty) return { latitude: null, longitude: null };
   if (lat === null || lng === null) throw new Error(t("panel.pin.bothNeeded"));
   return { latitude: lat, longitude: lng };
 }

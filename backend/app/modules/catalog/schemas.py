@@ -433,9 +433,10 @@ class AnalysisRef(BaseModel):
     role: str | None = None
     usage: str | None = None
     institution: InstitutionRef | None = None
-    # Listed under its institution only: the connections it still lacks, without
-    # which a search by organism or by instrument does not find it.
-    missing: list[Literal["instrument", "target"]] | None = None
+    # Listed under its institution, for an editor only: why searches miss it.
+    # "unavailable": no search shows it; "instrument" / "target": a search by
+    # instrument / by organism does not, until one is connected.
+    missing: list[Literal["unavailable", "instrument", "target"]] | None = None
 
 
 class TargetRef(ORMModel):

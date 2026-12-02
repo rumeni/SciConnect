@@ -2,6 +2,7 @@
 
 from fastapi.testclient import TestClient
 
+from app.core.security import ADMIN_TOKEN_HEADER
 from app.modules.catalog.geocoding import GeocodingUnavailable, Location
 
 
@@ -403,3 +404,45 @@ def test_an_institution_lists_what_each_analysis_still_lacks(client: TestClient)
 
     assert before == ["instrument", "target"]
     assert after == ["instrument"]
+
+
+def test_an_analysis_not_offered_is_flagged(client: TestClient) -> None:
+    institution = _institution(client)
+    culture = _create(client, "/catalog/analysis-types", {"name": "Culture"})
+    _create(
+        client,
+        "/catalog/institution-analyses",
+        {
+            "institution_id": institution["id"],
+            "analysis_type_id": culture["id"],
+            "availability": "archived",
+        },
+    )
+
+    body = client.get(f"/api/v1/catalog/institutions/{institution['id']}").json()
+
+    assert body["analyses"][0]["missing"] == ["unavailable"]
+
+
+def test_a_guest_is_not_shown_what_analyses_lack(client: TestClient, admin_token: str) -> None:
+    admin = {ADMIN_TOKEN_HEADER: admin_token}
+    institution = client.post(
+        "/api/v1/catalog/institutions",
+        json={"name": "Open Institute", "city": "Nis", "country": "Serbia"},
+        headers=admin,
+    ).json()
+    culture = client.post(
+        "/api/v1/catalog/analysis-types", json={"name": "Culture"}, headers=admin
+    ).json()
+    client.post(
+        "/api/v1/catalog/institution-analyses",
+        json={"institution_id": institution["id"], "analysis_type_id": culture["id"]},
+        headers=admin,
+    )
+    path = f"/api/v1/catalog/institutions/{institution['id']}"
+
+    as_guest = client.get(path).json()["analyses"][0]["missing"]
+    as_admin = client.get(path, headers=admin).json()["analyses"][0]["missing"]
+
+    assert as_guest is None
+    assert as_admin == ["instrument", "target"]

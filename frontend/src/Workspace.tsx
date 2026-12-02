@@ -265,6 +265,13 @@ export function Workspace({
   const replaceDetail = (entry: PanelEntry) =>
     setDetailStack((current) => [...current.slice(0, -1), entry]);
   const closeDetail = useCallback(() => setDetailStack([]), []);
+  // A short message outliving the panel, such as what a deletion took with it.
+  const [toast, setToast] = useState("");
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 7000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   const backDetail = () => setDetailStack((current) => current.slice(0, -1));
 
   return (
@@ -380,11 +387,22 @@ export function Workspace({
         catalogs={catalogs}
         onOpen={openDetail}
         onReplace={replaceDetail}
+        onStack={setDetailStack}
+        onToast={setToast}
         onBack={backDetail}
         onClose={closeDetail}
         onChanged={() => void refresh()}
         canEdit={canEdit}
       />
+
+      {toast && (
+        <p className="toast" role="status">
+          {toast}
+          <button type="button" className="link-button" onClick={() => setToast("")}>
+            ✕
+          </button>
+        </p>
+      )}
     </main>
   );
 }

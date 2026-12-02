@@ -47,8 +47,8 @@ type LinkItem = {
   label: string;
   note?: string;
   badge?: string;
-  /** A short warning for editors, such as an offering searches cannot find yet. */
-  warn?: string;
+  /** Short warnings for editors, such as what an offering still lacks. */
+  warn?: string[];
   remove?: Removal;
 };
 
@@ -86,6 +86,8 @@ export function DetailPanel({
   catalogs,
   onOpen,
   onReplace,
+  onStack,
+  onToast,
   onBack,
   onClose,
   onChanged,
@@ -97,6 +99,10 @@ export function DetailPanel({
   onOpen: (entry: PanelEntry) => void;
   /** Swaps the current page for another, as a form does for the record it created. */
   onReplace: (entry: PanelEntry) => void;
+  /** Sets the whole stack, as a deletion does to drop pages that no longer load. */
+  onStack: (stack: PanelEntry[]) => void;
+  /** A message that stays on screen after the panel closes. */
+  onToast: (message: string) => void;
   onBack: () => void;
   onClose: () => void;
   onChanged: () => void;
@@ -210,16 +216,26 @@ export function DetailPanel({
     }
   };
 
-  const deleted = (message: string) => {
+  /**
+   * After a deletion, no page may be left that shows the deleted record. A
+   * deletion with everything an institution held may have taken any page
+   * below, so the panel closes and the outcome stays on screen as a toast.
+   * Otherwise only the deleted record's own pages go, and the page then on
+   * top carries the outcome.
+   */
+  const deleted = (target: EntityRef, message: string, withContents: boolean) => {
     onChanged();
-    const previous = stack[stack.length - 2];
-    if (!previous) {
-      onClose();
+    const rest = stack.filter(
+      (page) => isCreate(page) || page.kind !== target.kind || page.id !== target.id,
+    );
+    const top = rest[rest.length - 1];
+    if (withContents || !top) {
+      onToast(message);
+      onStack([]);
       return;
     }
-    // The page below shows the record as it now stands, with the outcome on it.
-    setNotice({ key: entryKey(previous), message });
-    onBack();
+    setNotice({ key: entryKey(top), message });
+    onStack(rest);
   };
 
   const edited = (message: string, unchanged = false) => {
@@ -346,7 +362,18 @@ export function DetailPanel({
                     key={key}
                     target={current}
                     label={content.title}
-                    onDeleted={deleted}
+                    holds={
+                      shown.kind === "institution"
+                        ? {
+                            instruments: shown.data.instruments.length,
+                            analyses: shown.data.analyses.length,
+                            researchers: shown.data.researchers.length,
+                          }
+                        : undefined
+                    }
+                    onDeleted={(message, withContents) =>
+                      deleted(current, message, withContents)
+                    }
                   />
                 )}
               </div>
@@ -447,7 +474,12 @@ export function DetailPanel({
                         >
                           <span className="link-label">{item.label}</span>
                           {item.badge && <em className="role">{item.badge}</em>}
-                          {canEdit && item.warn && <em className="role role-warn">{item.warn}</em>}
+                          {canEdit &&
+                            item.warn?.map((said) => (
+                              <em key={said} className="role role-warn">
+                                {said}
+                              </em>
+                            ))}
                           {item.note && <span className="link-note">{item.note}</span>}
                         </button>
                         {canEdit && item.remove && (
@@ -498,14 +530,16 @@ type Step = "instruments" | "researchers" | "analyses";
 /**
  * Why searches miss an analysis: one that is not offered is never found, and
  * one without an organism or instrument is not found when searching by those.
+ * The server works out the same for each analysis listed under an institution
+ * (`missing`), so the list and the analysis page always agree.
  */
-type Hidden = "unavailable" | "noTarget" | "noInstrument";
+type Hidden = "unavailable" | "target" | "instrument";
 
 function hiddenFrom(analysis: AnalysisDetailView): Hidden[] {
   if (!["available", "limited"].includes(analysis.availability)) return ["unavailable"];
   const reasons: Hidden[] = [];
-  if (analysis.targets.length === 0) reasons.push("noTarget");
-  if (analysis.instruments.length === 0) reasons.push("noInstrument");
+  if (analysis.instruments.length === 0) reasons.push("instrument");
+  if (analysis.targets.length === 0) reasons.push("target");
   return reasons;
 }
 
@@ -576,15 +610,19 @@ function InstitutionSteps({
 function DeleteRecord({
   target,
   label,
+  holds,
   onDeleted,
 }: {
   target: EntityRef;
   label: string;
-  onDeleted: (message: string) => void;
+  /** For an institution: what it holds, all of which goes with it. */
+  holds?: { instruments: number; analyses: number; researchers: number };
+  onDeleted: (message: string, withContents: boolean) => void;
 }) {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
-  const [held, setHeld] = useState(false);
+  const full = holds !== undefined && holds.instruments + holds.analyses + holds.researchers > 0;
+  const [held, setHeld] = useState(full);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -592,8 +630,13 @@ function DeleteRecord({
     setBusy(true);
     setError("");
     try {
-      const answer = await api.removeEntity(target, withContents);
-      onDeleted(answer.detail);
+      await api.removeEntity(target, withContents);
+      onDeleted(
+        withContents && holds
+          ? t("panel.deletedWithContents", { label, ...holds })
+          : t("panel.deleted", { label }),
+        withContents,
+      );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t("delete.failed"));
       setHeld(reason instanceof ApiError && reason.status === 409 && target.kind === "institution");
@@ -612,6 +655,7 @@ function DeleteRecord({
   return (
     <div className="row-removal confirming detail-delete-confirm">
       <p className="removal-detail">{t("panel.delete.warning", { label })}</p>
+      {full && holds && <p className="removal-detail">{t("panel.delete.holds", holds)}</p>}
       {error && <p className="form-error">{error}</p>}
       <div className="removal-actions">
         {held ? (
@@ -629,7 +673,7 @@ function DeleteRecord({
           disabled={busy}
           onClick={() => {
             setConfirming(false);
-            setHeld(false);
+            setHeld(full);
             setError("");
           }}
         >
@@ -823,7 +867,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
                 offering,
                 deletes(t, { kind: "analysis", id: offering.id }, item.name, "offering"),
               ),
-              warn: offering.missing?.length ? t("panel.missing.short") : undefined,
+              warn: offering.missing?.map((reason) => t(`panel.missing.${reason}` as MessageKey)),
             })),
           },
           {

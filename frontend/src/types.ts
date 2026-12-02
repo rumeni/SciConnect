@@ -252,7 +252,7 @@ export type AnalysisRef = {
   usage: string | null;
   institution: InstitutionRef | null;
   /** Under its institution only: connections it lacks, so some searches miss it. */
-  missing?: ("instrument" | "target")[] | null;
+  missing?: ("unavailable" | "instrument" | "target")[] | null;
 };
 
 export type TargetRef = {
