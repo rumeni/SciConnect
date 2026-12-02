@@ -20,7 +20,6 @@ import {
 } from "./viewerLocation";
 import type {
   Catalogs,
-  EntityRef,
   PanelEntry,
   FilterOptions,
   InstitutionMapPoint,
@@ -263,8 +262,8 @@ export function Workspace({
 
   const openDetail = (entry: PanelEntry) => setDetailStack((current) => [...current, entry]);
   // A form that created a record gives its page over to that record.
-  const replaceDetail = (ref: EntityRef) =>
-    setDetailStack((current) => [...current.slice(0, -1), ref]);
+  const replaceDetail = (entry: PanelEntry) =>
+    setDetailStack((current) => [...current.slice(0, -1), entry]);
   const closeDetail = useCallback(() => setDetailStack([]), []);
   const backDetail = () => setDetailStack((current) => current.slice(0, -1));
 
@@ -369,7 +368,7 @@ export function Workspace({
           onForget={forget}
         />
       ) : canEdit ? (
-        <ManageView catalogs={catalogs} onOpen={openDetail} onChanged={() => void refresh()} />
+        <ManageView onOpen={openDetail} />
       ) : null}
 
       {askingLocation && (

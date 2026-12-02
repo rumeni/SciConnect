@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql import false
 
 from app.core.database import Base
 
@@ -50,6 +52,11 @@ class Institution(TimestampMixin, Base):
     # Either both coordinates are present or neither is.
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)
+    # The pin was placed by hand. A later address change then leaves it where it
+    # is, since the address lookup is often wrong where a person was right.
+    location_manual: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     instruments: Mapped[list[InstitutionInstrument]] = relationship(
         back_populates="institution", cascade="all, delete-orphan"

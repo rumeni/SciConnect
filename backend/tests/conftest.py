@@ -6,6 +6,8 @@ os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
 # how a test does that.
 os.environ.setdefault("APP_RATE_LIMIT_ENABLED", "false")
 
+from collections.abc import Callable
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
@@ -77,14 +79,18 @@ def admin_token(monkeypatch) -> str:
 
 @pytest.fixture
 def use_geocoder():
-    """Install a stub address lookup, and record the queries it was asked for."""
+    """Install a stub address lookup, and record the queries it was asked for.
 
-    def install(location: Location | None) -> list[str]:
+    Give it the place every query resolves to, or a function that answers (or
+    raises) for each query.
+    """
+
+    def install(location: Location | None | Callable[[str], Location | None]) -> list[str]:
         asked: list[str] = []
 
         def stub(query: str) -> Location | None:
             asked.append(query)
-            return location
+            return location(query) if callable(location) else location
 
         app.dependency_overrides[default_geocoder] = lambda: stub
         return asked

@@ -204,6 +204,10 @@ class InstitutionDetail(InstitutionSummary):
     status: str
     latitude: float | None
     longitude: float | None
+    location_manual: bool = False
+    # Set only in the answer to an edit: the address changed, but the lookup
+    # service was unavailable, so the pin still marks the previous address.
+    location_stale: bool = False
 
 
 class InstitutionCreate(BaseModel):
@@ -313,16 +317,21 @@ class InstitutionUpdate(_PartialUpdate):
     website: str | None = Field(default=None, max_length=500)
     contact_email: str | None = Field(default=None, max_length=320)
     status: Literal["draft", "active", "archived"] | None = None
-    # A hand-placed pin. Sent, it is stored as-is and the address is not looked
-    # up; sent as two nulls, it takes the institution off the map.
+    # A hand-placed pin. Sent, it is stored as-is, the address is not looked
+    # up, and later address changes leave it alone; sent as two nulls, it takes
+    # the institution off the map.
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    # Look the current address up again now, replacing a hand-placed pin too.
+    relocate: bool = False
 
     @model_validator(mode="after")
     def coordinates_are_paired(self) -> "InstitutionUpdate":
         sent = {"latitude", "longitude"} & self.model_fields_set
         if sent and (len(sent) == 1 or (self.latitude is None) != (self.longitude is None)):
             raise ValueError("latitude and longitude must be given together")
+        if sent and self.relocate:
+            raise ValueError("send either coordinates or relocate, not both")
         return self
 
 
@@ -424,6 +433,9 @@ class AnalysisRef(BaseModel):
     role: str | None = None
     usage: str | None = None
     institution: InstitutionRef | None = None
+    # Listed under its institution only: the connections it still lacks, without
+    # which a search by organism or by instrument does not find it.
+    missing: list[Literal["instrument", "target"]] | None = None
 
 
 class TargetRef(ORMModel):
@@ -454,6 +466,7 @@ class InstitutionDetailView(BaseModel):
     status: str
     latitude: float | None
     longitude: float | None
+    location_manual: bool
     instruments: list[InstrumentRef]
     analyses: list[AnalysisRef]
     researchers: list[PersonRef]

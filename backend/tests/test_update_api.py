@@ -2,8 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.modules.catalog.geocoding import GeocodingUnavailable, Location, default_geocoder
+from app.modules.catalog.geocoding import GeocodingUnavailable, Location
 
 
 def _create(client: TestClient, path: str, payload: dict) -> dict:
@@ -274,17 +273,83 @@ def test_a_busy_lookup_keeps_the_coordinates_an_institution_had(
     """A passing outage must not take a correctly placed institution off the map."""
     use_geocoder(Location(latitude=44.8, longitude=20.46, label="Stub"))
     institution = _institution(client)
+    use_geocoder(_unavailable)
 
-    def unavailable(query: str) -> Location | None:
-        raise GeocodingUnavailable("rate limited")
-
-    app.dependency_overrides[default_geocoder] = lambda: unavailable
     body = _patch(
         client, f"/catalog/institutions/{institution['id']}", {"address": "Knez Mihailova 1"}
     ).json()
 
     assert body["address"] == "Knez Mihailova 1"
     assert (body["latitude"], body["longitude"]) == (44.8, 20.46)
+    # The editor is told the pin still marks the previous address.
+    assert body["location_stale"] is True
+
+
+def _unavailable(query: str) -> Location | None:
+    raise GeocodingUnavailable("rate limited")
+
+
+def test_a_found_address_is_not_stale(client: TestClient, use_geocoder) -> None:
+    institution = _institution(client)
+    use_geocoder(Location(latitude=45.25, longitude=19.84, label="Stub"))
+
+    body = _patch(client, f"/catalog/institutions/{institution['id']}", {"city": "Novi Sad"}).json()
+
+    assert body["location_stale"] is False
+    assert body["location_manual"] is False
+
+
+def test_a_hand_placed_pin_survives_an_address_change(client: TestClient, use_geocoder) -> None:
+    institution = _institution(client)
+    path = f"/catalog/institutions/{institution['id']}"
+    pinned = _patch(client, path, {"latitude": 45.0, "longitude": 19.5}).json()
+    asked = use_geocoder(Location(latitude=1, longitude=1, label="Stub"))
+
+    body = _patch(client, path, {"address": "Trg 2"}).json()
+
+    assert pinned["location_manual"] is True
+    assert asked == []
+    assert (body["latitude"], body["longitude"]) == (45.0, 19.5)
+    assert body["location_manual"] is True
+
+
+def test_relocate_looks_the_address_up_again(client: TestClient, use_geocoder) -> None:
+    institution = _institution(client)
+    path = f"/catalog/institutions/{institution['id']}"
+    _patch(client, path, {"latitude": 45.0, "longitude": 19.5})
+    asked = use_geocoder(Location(latitude=44.8, longitude=20.46, label="Stub"))
+
+    body = _patch(client, path, {"relocate": True}).json()
+
+    assert asked == ["Belgrade, Serbia"]
+    assert (body["latitude"], body["longitude"]) == (44.8, 20.46)
+    assert body["location_manual"] is False
+    assert client.get(f"/api/v1{path}").json()["location_manual"] is False
+
+
+def test_relocate_during_an_outage_keeps_the_pin(client: TestClient, use_geocoder) -> None:
+    institution = _institution(client)
+    path = f"/catalog/institutions/{institution['id']}"
+    _patch(client, path, {"latitude": 45.0, "longitude": 19.5})
+    use_geocoder(_unavailable)
+
+    body = _patch(client, path, {"relocate": True}).json()
+
+    assert (body["latitude"], body["longitude"]) == (45.0, 19.5)
+    assert body["location_manual"] is True
+    assert body["location_stale"] is True
+
+
+def test_relocate_and_coordinates_together_are_refused(client: TestClient) -> None:
+    institution = _institution(client)
+
+    response = _patch(
+        client,
+        f"/catalog/institutions/{institution['id']}",
+        {"relocate": True, "latitude": 45.0, "longitude": 19.5},
+    )
+
+    assert response.status_code == 422
 
 
 def test_hand_placed_coordinates_are_stored_without_a_lookup(
@@ -315,3 +380,26 @@ def test_coordinates_can_be_cleared_together_but_not_half_sent(client: TestClien
     assert half.status_code == 422
     assert mixed.status_code == 422
     assert (cleared.json()["latitude"], cleared.json()["longitude"]) == (None, None)
+
+
+def test_an_institution_lists_what_each_analysis_still_lacks(client: TestClient) -> None:
+    institution = _institution(client)
+    culture = _create(client, "/catalog/analysis-types", {"name": "Culture"})
+    organism = _create(client, "/catalog/microorganisms", {"scientific_name": "E. coli"})
+    analysis = _create(
+        client,
+        "/catalog/institution-analyses",
+        {"institution_id": institution["id"], "analysis_type_id": culture["id"]},
+    )
+    detail = f"/api/v1/catalog/institutions/{institution['id']}"
+    before = client.get(detail).json()["analyses"][0]["missing"]
+
+    _create(
+        client,
+        f"/institution-analyses/{analysis['id']}/targets",
+        {"microorganism_id": organism["id"]},
+    )
+    after = client.get(detail).json()["analyses"][0]["missing"]
+
+    assert before == ["instrument", "target"]
+    assert after == ["instrument"]

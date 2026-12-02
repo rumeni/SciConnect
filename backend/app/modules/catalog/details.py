@@ -126,6 +126,8 @@ def institution_detail(
                 InstitutionInstrument.instrument_type
             ),
             selectinload(Institution.analyses).selectinload(InstitutionAnalysis.analysis_type),
+            selectinload(Institution.analyses).selectinload(InstitutionAnalysis.instrument_links),
+            selectinload(Institution.analyses).selectinload(InstitutionAnalysis.target_links),
             selectinload(Institution.researchers),
         ),
         "Institution",
@@ -145,10 +147,24 @@ def institution_detail(
         status=institution.status,
         latitude=institution.latitude,
         longitude=institution.longitude,
+        location_manual=institution.location_manual,
         instruments=[_instrument_ref(item) for item in institution.instruments],
-        analyses=[_analysis_ref(item) for item in institution.analyses],
+        analyses=[
+            _analysis_ref(item).model_copy(update={"missing": _missing_links(item)})
+            for item in institution.analyses
+        ],
         researchers=[_person_ref(person) for person in institution.researchers],
     )
+
+
+def _missing_links(analysis: InstitutionAnalysis) -> list[str]:
+    """What an offering still needs before a search by organism or instrument finds it."""
+    missing = []
+    if not analysis.instrument_links:
+        missing.append("instrument")
+    if not analysis.target_links:
+        missing.append("target")
+    return missing
 
 
 def researcher_detail(

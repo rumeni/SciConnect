@@ -446,6 +446,45 @@ h3 .title-button { font-size: 1.55rem; font-weight: 400; }
   font-size: .86rem;
   line-height: 1.5;
 }
+.form-warn { color: var(--danger); background: var(--danger-soft); }
+.detail-head-row .badge-warn, .badge-warn { color: var(--danger); background: var(--danger-soft); }
+.role-warn { color: var(--danger); background: var(--danger-soft); }
+.detail-delete { margin-left: auto; color: var(--danger); }
+.detail-delete-confirm { flex-basis: 100%; }
+.detail-notice .form-ok { margin: 0; }
+.notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
+.steps { margin: 4px 0 18px; }
+.steps ol { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.steps .step button, .steps .step span {
+  display: inline-block;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: .8rem;
+  cursor: default;
+}
+.steps .step button { cursor: pointer; }
+.steps .step.done button, .steps .step.done span { color: var(--ok); border-color: currentColor; }
+.steps .step.todo button { color: var(--accent-bright); background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
+.steps .step + .step::before { content: "→"; margin-right: 6px; color: var(--faint); }
+.steps .form-hint { margin: 8px 0 0; }
+.pin-picker {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.pin-picker legend { padding: 0 6px; font-weight: 700; }
+.pin-picker .form-hint { margin: 0; }
+.pin-map { height: 220px; cursor: crosshair; }
+.pin-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pin-actions { display: flex; flex-wrap: wrap; gap: 16px; }
 .panel-links { display: flex; flex-direction: column; gap: 12px; }
 .panel-links .card-form { background: var(--surface-sunken); }
 .type-select { display: flex; flex-direction: column; gap: 6px; }

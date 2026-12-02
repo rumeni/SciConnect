@@ -401,7 +401,9 @@ def create_institution(
             fields["latitude"] = located.latitude
             fields["longitude"] = located.longitude
 
-    institution = Institution(**fields, slug=slug)
+    institution = Institution(
+        **fields, slug=slug, location_manual=payload.latitude is not None
+    )
     db.add(institution)
     db.flush()
     return institution
@@ -510,35 +512,45 @@ def update_institution(
 ) -> Institution:
     """Change an institution. Its slug stays, so links to it keep working.
 
-    Coordinates sent with the change are a hand-placed pin and are stored as
-    they are. Otherwise a changed address is looked up again:
+    Coordinates sent with the change are a hand-placed pin: stored as they are
+    and kept through later address changes, until ``relocate`` asks for the
+    address to be looked up again. Otherwise a changed address is looked up:
 
     - found: the institution moves to the new position;
     - not found: the old coordinates are dropped rather than left pointing at
       the previous address;
     - lookup service busy or down: the old coordinates are kept. Losing a good
       pin to a passing outage would take the institution off the map with
-      nothing to put it back.
+      nothing to put it back. The answer says so (``location_stale``), so
+      the editor can try again later.
     """
     institution = _get_or_404(db, Institution, institution_id, "Institution")
-    changes = payload.model_dump(exclude_unset=True)
+    changes = payload.model_dump(exclude_unset=True, exclude={"relocate"})
     pinned = "latitude" in changes
     moved = any(
         name in changes and changes[name] != getattr(institution, name)
         for name in _ADDRESS_FIELDS
     )
     _apply(institution, changes)
-    if moved and not pinned:
-        _relocate(institution, geocoder)
+    stale = False
+    if pinned:
+        institution.location_manual = changes["latitude"] is not None
+    elif payload.relocate or (moved and not institution.location_manual):
+        stale = not _relocate(institution, geocoder)
+        if not stale:
+            institution.location_manual = False
     db.flush()
+    # Not stored: it describes this write only.
+    institution.location_stale = stale
     return institution
 
 
-def _relocate(institution: Institution, geocoder: Geocoder) -> None:
+def _relocate(institution: Institution, geocoder: Geocoder) -> bool:
+    """Place the institution at its current address. False when the lookup is unavailable."""
     query = address_query(institution.address, institution.city, institution.country)
     if not query:
         institution.latitude = institution.longitude = None
-        return
+        return True
     try:
         located = geocoder(query)
     except GeocodingUnavailable:
@@ -546,9 +558,10 @@ def _relocate(institution: Institution, geocoder: Geocoder) -> None:
             "Kept the coordinates of institution %s: the address lookup is unavailable",
             institution.id,
         )
-        return
+        return False
     institution.latitude = located.latitude if located else None
     institution.longitude = located.longitude if located else None
+    return True
 
 
 def update_microorganism(

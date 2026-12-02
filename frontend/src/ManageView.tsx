@@ -1,6 +1,5 @@
 import { useT, type MessageKey } from "./i18n";
-import { RemoveRecordForm } from "./Removal";
-import type { Catalogs, CreatableKind, PanelEntry } from "./types";
+import type { CreatableKind, PanelEntry } from "./types";
 
 /** What can be created, in the order a new institution is usually filled in. */
 const CREATE: { kind: CreatableKind; hint: MessageKey }[] = [
@@ -11,15 +10,15 @@ const CREATE: { kind: CreatableKind; hint: MessageKey }[] = [
   { kind: "analysis", hint: "manage.create.analysis.hint" },
 ];
 
+/**
+ * Where records are created. Changing and deleting one happen on the record
+ * itself, in the side panel, so every action on a record is in one place.
+ */
 export function ManageView({
-  catalogs,
   onOpen,
-  onChanged,
 }: {
-  catalogs: Catalogs;
   /** Opens a form, or a record, in the side panel. */
   onOpen: (entry: PanelEntry) => void;
-  onChanged: () => void;
 }) {
   const t = useT();
 
@@ -45,14 +44,6 @@ export function ManageView({
               <span className="create-card-hint">{t(item.hint)}</span>
             </button>
           ))}
-        </div>
-      </section>
-
-      <section>
-        <h2>{t("manage.removing")}</h2>
-        <p className="section-hint">{t("manage.removing.hint")}</p>
-        <div className="form-stack">
-          <RemoveRecordForm catalogs={catalogs} onChanged={onChanged} />
         </div>
       </section>
     </div>

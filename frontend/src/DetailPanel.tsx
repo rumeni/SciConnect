@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import {
   AnalysisForm,
   AnalysisLinks,
@@ -13,12 +13,14 @@ import { useT, type MessageKey, type Translate } from "./i18n";
 import { LocationMap } from "./LocationMap";
 import { useDialog } from "./useDialog";
 import type {
+  AnalysisDetailView,
   AnalysisRef,
   Catalogs,
   CreatableKind,
   CreateRequest,
   EntityDetail,
   EntityRef,
+  InstitutionDetailView,
   InstitutionRef,
   InstrumentRef,
   PanelEntry,
@@ -45,6 +47,8 @@ type LinkItem = {
   label: string;
   note?: string;
   badge?: string;
+  /** A short warning for editors, such as an offering searches cannot find yet. */
+  warn?: string;
   remove?: Removal;
 };
 
@@ -62,6 +66,8 @@ type Content = {
     items: LinkItem[];
     /** A record of this kind can be added from here, already tied to the shown one. */
     add?: CreateRequest;
+    /** Which progress step jumps here. */
+    step?: Step;
   }[];
 };
 
@@ -90,7 +96,7 @@ export function DetailPanel({
   catalogs: Catalogs;
   onOpen: (entry: PanelEntry) => void;
   /** Swaps the current page for another, as a form does for the record it created. */
-  onReplace: (ref: EntityRef) => void;
+  onReplace: (entry: PanelEntry) => void;
   onBack: () => void;
   onClose: () => void;
   onChanged: () => void;
@@ -107,7 +113,7 @@ export function DetailPanel({
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   // A confirmation that belongs to one page, so it is not shown on the next.
-  const [notice, setNotice] = useState<{ key: string; message: string } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   // Bumped after a removal so the panel shows the record as it now stands.
   const [version, setVersion] = useState(0);
   const panel = useRef<HTMLElement>(null);
@@ -152,6 +158,17 @@ export function DetailPanel({
     };
   }, [current?.kind, current?.id, version]);
 
+  // Reloading or closing the tab would lose unsaved typing too.
+  useEffect(() => {
+    const onUnload = (event: BeforeUnloadEvent) => {
+      if (!dirty.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") leave.current(onClose);
@@ -168,18 +185,51 @@ export function DetailPanel({
       ? detail
       : null;
   const content = shown ? describe(shown, t) : null;
-  const shownNotice = notice && notice.key === key ? notice.message : "";
+  const shownNotice = notice && notice.key === key ? notice : null;
 
   const created = (ref: EntityRef, message: string) => {
     dirty.current = false;
     onChanged();
-    setNotice({ key: entryKey(ref), message: nextStep(t, ref.kind, message) });
+    // Added from an institution's section: offer the next one of the same kind,
+    // and the way back, so several can be entered in a row.
+    const again =
+      isCreate(entry) && entry.institutionId !== undefined && entry.create !== "institution"
+        ? { again: entry, institutionId: entry.institutionId }
+        : undefined;
+    setNotice({ key: entryKey(ref), message: nextStep(t, ref.kind, message), ...again });
     onReplace(ref);
   };
 
-  const edited = (message: string) => {
+  /** Back to the institution a record was added to, without stacking it twice. */
+  const toInstitution = (institutionId: number) => {
+    const previous = stack[stack.length - 2];
+    if (previous && !isCreate(previous) && previous.kind === "institution" && previous.id === institutionId) {
+      onBack();
+    } else {
+      onReplace({ kind: "institution", id: institutionId });
+    }
+  };
+
+  const deleted = (message: string) => {
+    onChanged();
+    const previous = stack[stack.length - 2];
+    if (!previous) {
+      onClose();
+      return;
+    }
+    // The page below shows the record as it now stands, with the outcome on it.
+    setNotice({ key: entryKey(previous), message });
+    onBack();
+  };
+
+  const edited = (message: string, unchanged = false) => {
     dirty.current = false;
     setEditing(false);
+    if (unchanged) {
+      // Nothing was sent, so there is nothing new to load.
+      setNotice({ key, message });
+      return;
+    }
     // Show loading until the saved record comes back, never the old values
     // beside a message saying they were changed.
     setDetail(null);
@@ -260,7 +310,7 @@ export function DetailPanel({
               detail={shown}
               catalogs={catalogs}
               onCatalogChanged={onChanged}
-              onSaved={(_ref, message) => edited(message)}
+              onSaved={(_ref, message, unchanged) => edited(message, unchanged)}
               onCancel={() => {
                 dirty.current = false;
                 setEditing(false);
@@ -279,6 +329,9 @@ export function DetailPanel({
                 {content.status && (
                   <span className="badge">{statusLabel(t, content.status)}</span>
                 )}
+                {canEdit && shown.kind === "analysis" && hiddenFrom(shown.data).length > 0 && (
+                  <span className="badge badge-warn">{t("panel.findable.badge")}</span>
+                )}
                 {canEdit && EDITABLE.has(shown.kind) && (
                   <button
                     type="button"
@@ -288,13 +341,57 @@ export function DetailPanel({
                     ✎ {t("panel.edit")}
                   </button>
                 )}
+                {canEdit && current && (
+                  <DeleteRecord
+                    key={key}
+                    target={current}
+                    label={content.title}
+                    onDeleted={deleted}
+                  />
+                )}
               </div>
               {shownNotice && (
-                <p className="form-ok detail-notice" role="status">
-                  {shownNotice}
+                <div className="detail-notice" role="status">
+                  <p className="form-ok">{shownNotice.message}</p>
+                  {shownNotice.again && (
+                    <div className="notice-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => onReplace(shownNotice.again as CreateRequest)}
+                      >
+                        + {t(`panel.another.${shownNotice.again.create}` as MessageKey)}
+                      </button>
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={() => toInstitution(shownNotice.institutionId as number)}
+                      >
+                        ← {t("panel.backToInstitution")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {canEdit && shown.kind === "analysis" && hiddenFrom(shown.data).length > 0 && (
+                <p className="form-note form-warn">
+                  {hiddenFrom(shown.data)
+                    .map((reason) => t(`panel.findable.${reason}` as MessageKey))
+                    .join(" ")}
                 </p>
               )}
             </header>
+
+            {canEdit && shown.kind === "institution" && (
+              <InstitutionSteps
+                data={shown.data}
+                onJump={(step) =>
+                  panel.current
+                    ?.querySelector(`[data-step="${step}"]`)
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                }
+              />
+            )}
 
             {content.map && (
               <section className="detail-section">
@@ -324,7 +421,7 @@ export function DetailPanel({
             )}
 
             {content.sections.map((section) => (
-              <section className="detail-section" key={section.title}>
+              <section className="detail-section" key={section.title} data-step={section.step}>
                 <div className="detail-section-head">
                   <h3>{section.title}</h3>
                   {canEdit && section.add && (
@@ -350,6 +447,7 @@ export function DetailPanel({
                         >
                           <span className="link-label">{item.label}</span>
                           {item.badge && <em className="role">{item.badge}</em>}
+                          {canEdit && item.warn && <em className="role role-warn">{item.warn}</em>}
                           {item.note && <span className="link-note">{item.note}</span>}
                         </button>
                         {canEdit && item.remove && (
@@ -383,6 +481,161 @@ export function DetailPanel({
           </>
         )}
       </aside>
+    </div>
+  );
+}
+
+type Notice = {
+  key: string;
+  message: string;
+  /** After adding to an institution: the same form again, for the next record. */
+  again?: CreateRequest;
+  institutionId?: number;
+};
+
+type Step = "instruments" | "researchers" | "analyses";
+
+/**
+ * Why searches miss an analysis: one that is not offered is never found, and
+ * one without an organism or instrument is not found when searching by those.
+ */
+type Hidden = "unavailable" | "noTarget" | "noInstrument";
+
+function hiddenFrom(analysis: AnalysisDetailView): Hidden[] {
+  if (!["available", "limited"].includes(analysis.availability)) return ["unavailable"];
+  const reasons: Hidden[] = [];
+  if (analysis.targets.length === 0) reasons.push("noTarget");
+  if (analysis.instruments.length === 0) reasons.push("noInstrument");
+  return reasons;
+}
+
+/**
+ * How far an institution is filled in, so an editor sees at once what is still
+ * missing for it to be found. A step with nothing in it yet stands out, and
+ * each one jumps to its section.
+ */
+function InstitutionSteps({
+  data,
+  onJump,
+}: {
+  data: InstitutionDetailView;
+  onJump: (step: Step) => void;
+}) {
+  const t = useT();
+  const connected = data.analyses.filter((item) => !item.missing?.length).length;
+  const steps: { label: string; done: boolean; step?: Step }[] = [
+    { label: t("panel.steps.institution"), done: true },
+    {
+      label: t("panel.steps.instruments", { count: data.instruments.length }),
+      done: data.instruments.length > 0,
+      step: "instruments",
+    },
+    {
+      label: t("panel.steps.researchers", { count: data.researchers.length }),
+      done: data.researchers.length > 0,
+      step: "researchers",
+    },
+    {
+      label: t("panel.steps.analyses", { count: data.analyses.length }),
+      done: data.analyses.length > 0,
+      step: "analyses",
+    },
+    {
+      label: t("panel.steps.links", { done: connected, total: data.analyses.length }),
+      done: data.analyses.length > 0 && connected === data.analyses.length,
+      step: "analyses",
+    },
+  ];
+  const left = steps.some((item) => !item.done);
+  return (
+    <nav className="steps" aria-label={t("panel.steps.title")}>
+      <ol>
+        {steps.map((item) => (
+          <li key={item.label} className={item.done ? "step done" : "step todo"}>
+            {item.step ? (
+              <button type="button" onClick={() => onJump(item.step as Step)}>
+                {item.done ? "✓ " : ""}
+                {item.label}
+              </button>
+            ) : (
+              <span>✓ {item.label}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {left && <p className="form-hint">{t("panel.steps.hint")}</p>}
+    </nav>
+  );
+}
+
+/**
+ * Delete the shown record itself, after saying it cannot be undone. An
+ * institution that still holds records is refused first; then the editor may
+ * delete it with everything it holds.
+ */
+function DeleteRecord({
+  target,
+  label,
+  onDeleted,
+}: {
+  target: EntityRef;
+  label: string;
+  onDeleted: (message: string) => void;
+}) {
+  const t = useT();
+  const [confirming, setConfirming] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const run = async (withContents: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      const answer = await api.removeEntity(target, withContents);
+      onDeleted(answer.detail);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t("delete.failed"));
+      setHeld(reason instanceof ApiError && reason.status === 409 && target.kind === "institution");
+      setBusy(false);
+    }
+  };
+
+  if (!confirming) {
+    return (
+      <button type="button" className="link-button detail-delete" onClick={() => setConfirming(true)}>
+        {t("common.delete")}
+      </button>
+    );
+  }
+
+  return (
+    <div className="row-removal confirming detail-delete-confirm">
+      <p className="removal-detail">{t("panel.delete.warning", { label })}</p>
+      {error && <p className="form-error">{error}</p>}
+      <div className="removal-actions">
+        {held ? (
+          <button type="button" className="danger" disabled={busy} onClick={() => void run(true)}>
+            {busy ? t("common.deleting") : t("delete.cascade", { label })}
+          </button>
+        ) : (
+          <button type="button" className="danger" disabled={busy} onClick={() => void run(false)}>
+            {busy ? t("common.deleting") : t("delete.confirm", { label })}
+          </button>
+        )}
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() => {
+            setConfirming(false);
+            setHeld(false);
+            setError("");
+          }}
+        >
+          {t("common.cancel")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -552,6 +805,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
             title: t("detail.section.instruments"),
             empty: t("detail.section.instruments.empty"),
             add: { create: "instrument", institutionId: item.id },
+            step: "instruments",
             items: item.instruments.map((unit) =>
               instrumentItem(
                 unit,
@@ -563,17 +817,20 @@ function describe(detail: EntityDetail, t: Translate): Content {
             title: t("detail.section.analyses"),
             empty: t("detail.section.analyses.empty"),
             add: { create: "analysis", institutionId: item.id },
-            items: item.analyses.map((offering) =>
-              analysisItem(
+            step: "analyses",
+            items: item.analyses.map((offering) => ({
+              ...analysisItem(
                 offering,
                 deletes(t, { kind: "analysis", id: offering.id }, item.name, "offering"),
               ),
-            ),
+              warn: offering.missing?.length ? t("panel.missing.short") : undefined,
+            })),
           },
           {
             title: t("detail.section.researchers"),
             empty: t("detail.section.researchers.empty"),
             add: { create: "researcher", institutionId: item.id },
+            step: "researchers",
             items: item.researchers.map((person) =>
               personItem(
                 person,
@@ -795,7 +1052,7 @@ function nextStep(t: Translate, kind: string, message: string): string {
 type FormCallbacks = {
   catalogs: Catalogs;
   onCatalogChanged: () => void;
-  onSaved: (ref: EntityRef, message: string) => void;
+  onSaved: (ref: EntityRef, message: string, unchanged?: boolean) => void;
   onCancel: () => void;
 };
 

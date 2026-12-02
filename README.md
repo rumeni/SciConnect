@@ -185,8 +185,9 @@ An analysis offering's panel lists its current connections, each with a
 is still owned, the organism still in the catalogue, the researcher still
 employed.
 
-`Delete a record` removes a record outright. A catalogue entry that something
-still depends on is refused, saying how many records hold it. Deleting an
+`Delete` beside a record's name in its panel removes the record outright. A
+catalogue entry that something still depends on is refused, saying how many
+records hold it. Deleting an
 institution takes its instruments, offerings and researchers with it, so it is
 refused first and then offers to cascade, reporting what went.
 
@@ -335,6 +336,11 @@ instrument or analysis offering changes only the fields sent; what a record
 belongs to cannot be changed, and an institution keeps its slug when renamed.
 A changed address is looked up again, and an institution whose new address
 cannot be placed loses its old map position rather than keeping a wrong one.
+When the lookup service is unavailable the old position is kept and the answer
+carries `location_stale: true`. Sending `latitude` and `longitude` places the pin
+by hand (`location_manual`), and later address changes leave such a pin alone;
+`relocate: true` looks the current address up again. In the panel, the edit form
+of an institution has a map to click for this.
 
 Relationships are never inferred. An analysis offering only becomes searchable
 through an instrument, organism or researcher after the corresponding link is

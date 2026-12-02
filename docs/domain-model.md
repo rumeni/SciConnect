@@ -27,6 +27,14 @@ browsing never depends on the lookup service. Explicit coordinates, if given,
 are used as-is and skip the lookup. An address that cannot be found is not an
 error: the institution is stored without coordinates and shows no map.
 
+Explicit coordinates mark the pin as placed by hand (`location_manual`). A
+later address change then leaves it where it is, because the lookup is often
+wrong where a person was right; asking to `relocate` looks the address up again
+and clears the mark. If the lookup service is unavailable when a changed address
+would be looked up, the previous coordinates are kept and the edit's answer says
+so (`location_stale`), rather than taking a correctly placed institution off the
+map.
+
 The pair is all or nothing: a database check constraint rejects one coordinate
 without the other, and each is range checked.
 

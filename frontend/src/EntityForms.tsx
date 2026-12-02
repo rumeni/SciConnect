@@ -10,6 +10,7 @@ import { api } from "./api";
 import { institutionOptionLabel } from "./adminCatalog";
 import { CreateForm, Input, Select } from "./form";
 import { useT, type MessageKey, type Translate } from "./i18n";
+import { PinMap } from "./LocationMap";
 import type { Catalogs, CatalogItem, EntityRef, InstitutionDetailView } from "./types";
 
 const blank = (value: string) => (value.trim() === "" ? null : value.trim());
@@ -31,7 +32,8 @@ function options(t: Translate, values: string[]) {
   ));
 }
 
-type Saved = (ref: EntityRef, message: string) => void;
+/** `unchanged`: the edit was saved without a request, as nothing differed. */
+type Saved = (ref: EntityRef, message: string, unchanged?: boolean) => void;
 
 /**
  * On edit, only the fields that differ from the record as it was loaded. Two
@@ -41,8 +43,12 @@ type Saved = (ref: EntityRef, message: string) => void;
 function changed<T extends Record<string, unknown>>(fields: T, initial?: object): Partial<T> {
   if (!initial) return fields;
   const before = initial as Record<string, unknown>;
+  // Stored text is compared as the form would send it, so a stray space kept
+  // in an old record does not count as a change.
+  const stored = (value: unknown) =>
+    typeof value === "string" ? value.trim() || null : (value ?? null);
   return Object.fromEntries(
-    Object.entries(fields).filter(([key, value]) => (before[key] ?? null) !== value),
+    Object.entries(fields).filter(([key, value]) => stored(before[key]) !== stored(value)),
   ) as Partial<T>;
 }
 
@@ -120,6 +126,9 @@ export function InstitutionForm({ initial, onSaved, onCancel }: FormProps<Instit
   const [description, setDescription] = useState(text(initial?.description));
   const [address, setAddress] = useState(text(initial?.address));
   const [status, setStatus] = useState(initial?.status ?? "active");
+  const [latitude, setLatitude] = useState(coordinate(initial?.latitude));
+  const [longitude, setLongitude] = useState(coordinate(initial?.longitude));
+  const [relocate, setRelocate] = useState(false);
 
   return (
     <CreateForm
@@ -139,24 +148,39 @@ export function InstitutionForm({ initial, onSaved, onCancel }: FormProps<Instit
           description: blank(description),
           status,
         };
-        const diff = changed(fields, initial);
-        if (initial && isEmpty(diff)) {
-          const message = t("panel.noChanges");
-          onSaved({ kind: "institution", id: initial.id }, message);
+        if (!initial) {
+          const saved = await api.createInstitution(fields);
+          const message =
+            saved.latitude === null
+              ? t("manage.institution.createdNoMap", { name: saved.name })
+              : t("panel.saved", { name: saved.name });
+          onSaved({ kind: "institution", id: saved.id }, message);
           return message;
         }
-        const saved = initial
-          ? await api.updateInstitution(initial.id, diff)
-          : await api.createInstitution(fields);
-        // The map warning belongs only to a write that asked where the address is.
-        const looked = initial ? ADDRESS_FIELDS.some((key) => key in diff) : true;
-        const unplaced = looked && saved.latitude === null && Boolean(saved.address || saved.city);
-        const message = unplaced
-          ? initial
-            ? t("panel.savedNoMap", { name: saved.name })
-            : t("manage.institution.createdNoMap", { name: saved.name })
-          : t("panel.saved", { name: saved.name });
-        onSaved({ kind: "institution", id: saved.id }, message);
+        const pin = relocate
+          ? { relocate: true }
+          : pinChange(t, latitude, longitude, initial);
+        const diff = { ...changed(fields, initial), ...pin };
+        if (isEmpty(diff)) {
+          const message = t("panel.noChanges");
+          onSaved({ kind: "institution", id: initial.id }, message, true);
+          return message;
+        }
+        const saved = await api.updateInstitution(initial.id, diff);
+        // Whether this write asked where the address is.
+        const looked =
+          relocate ||
+          (!("latitude" in pin) &&
+            !initial.location_manual &&
+            ADDRESS_FIELDS.some((key) => key in diff));
+        const message = saved.location_stale
+          ? t("panel.savedMapStale")
+          : looked && saved.latitude === null
+            ? t("panel.savedNoMap")
+            : !looked && !("latitude" in pin) && ADDRESS_FIELDS.some((key) => key in diff)
+              ? t("panel.savedPinKept")
+              : t("panel.savedPlain");
+        onSaved({ kind: "institution", id: initial.id }, message);
         return message;
       }}
     >
@@ -189,8 +213,110 @@ export function InstitutionForm({ initial, onSaved, onCancel }: FormProps<Instit
       >
         {options(t, ["active", "draft", "archived"])}
       </Select>
+      {initial && (
+        <fieldset className="pin-picker">
+          <legend>{t("panel.pin.title")}</legend>
+          <p className="form-hint">
+            {initial.location_manual ? t("panel.pin.manualHint") : t("panel.pin.hint")}
+          </p>
+          {relocate ? (
+            <p className="form-note">{t("panel.pin.relocating")}</p>
+          ) : (
+            <>
+              <PinMap
+                latitude={toNumber(latitude)}
+                longitude={toNumber(longitude)}
+                onPick={(lat, lng) => {
+                  setLatitude(String(lat));
+                  setLongitude(String(lng));
+                }}
+              />
+              <div className="pin-fields">
+                <Input
+                  label={t("panel.pin.latitude")}
+                  value={latitude}
+                  onChange={setLatitude}
+                  type="number"
+                  step="any"
+                  min={-90}
+                  max={90}
+                />
+                <Input
+                  label={t("panel.pin.longitude")}
+                  value={longitude}
+                  onChange={setLongitude}
+                  type="number"
+                  step="any"
+                  min={-180}
+                  max={180}
+                />
+              </div>
+            </>
+          )}
+          <div className="pin-actions">
+            <button
+              type="button"
+              className="link-button"
+              onClick={(event) => {
+                setRelocate(!relocate);
+                setLatitude(coordinate(initial.latitude));
+                setLongitude(coordinate(initial.longitude));
+                event.currentTarget.dispatchEvent(new Event("input", { bubbles: true }));
+              }}
+            >
+              {relocate ? t("panel.pin.placeByHand") : t("panel.pin.relocate")}
+            </button>
+            {!relocate && (latitude !== "" || longitude !== "") && (
+              <button
+                type="button"
+                className="link-button"
+                onClick={(event) => {
+                  setLatitude("");
+                  setLongitude("");
+                  event.currentTarget.dispatchEvent(new Event("input", { bubbles: true }));
+                }}
+              >
+                {t("panel.pin.clear")}
+              </button>
+            )}
+          </div>
+        </fieldset>
+      )}
     </CreateForm>
   );
+}
+
+const coordinate = (value: number | null | undefined) =>
+  value === null || value === undefined ? "" : String(value);
+
+const toNumber = (value: string) => {
+  const number = value.trim() === "" ? NaN : Number(value);
+  return Number.isFinite(number) ? number : null;
+};
+
+/**
+ * The hand-placed pin, when the editor moved or removed it. Both coordinates
+ * go together: a half-filled pair is refused here rather than by the server.
+ */
+function pinChange(
+  t: Translate,
+  latitude: string,
+  longitude: string,
+  initial: InstitutionDetailView,
+): { latitude?: number | null; longitude?: number | null } {
+  if (
+    latitude.trim() === coordinate(initial.latitude) &&
+    longitude.trim() === coordinate(initial.longitude)
+  ) {
+    return {};
+  }
+  if (latitude.trim() === "" && longitude.trim() === "") {
+    return { latitude: null, longitude: null };
+  }
+  const lat = toNumber(latitude);
+  const lng = toNumber(longitude);
+  if (lat === null || lng === null) throw new Error(t("panel.pin.bothNeeded"));
+  return { latitude: lat, longitude: lng };
 }
 
 // --- Instrument --------------------------------------------------------------
@@ -245,7 +371,7 @@ export function InstrumentForm({
         const diff = changed(fields, initial);
         if (initial && isEmpty(diff)) {
           const message = t("panel.noChanges");
-          onSaved({ kind: "instrument", id: initial.id }, message);
+          onSaved({ kind: "instrument", id: initial.id }, message, true);
           return message;
         }
         const saved = initial
@@ -345,7 +471,7 @@ export function ResearcherForm({
         const diff = changed(fields, initial);
         if (initial && isEmpty(diff)) {
           const message = t("panel.noChanges");
-          onSaved({ kind: "researcher", id: initial.id }, message);
+          onSaved({ kind: "researcher", id: initial.id }, message, true);
           return message;
         }
         const saved = initial
@@ -354,7 +480,9 @@ export function ResearcherForm({
               ...fields,
               institution_id: institutionId ?? Number(owner),
             });
-        const message = t("panel.saved", { name: saved.full_name });
+        const message = initial
+          ? t("panel.savedPlain")
+          : t("panel.saved", { name: saved.full_name });
         onSaved({ kind: "researcher", id: saved.id }, message);
         return message;
       }}
@@ -445,7 +573,7 @@ export function AnalysisForm({
         const diff = changed(fields, initial);
         if (initial && isEmpty(diff)) {
           const message = t("panel.noChanges");
-          onSaved({ kind: "analysis", id: initial.id }, message);
+          onSaved({ kind: "analysis", id: initial.id }, message, true);
           return message;
         }
         const saved = initial
@@ -533,13 +661,15 @@ export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<Micr
         const diff = changed(fields, initial);
         if (initial && isEmpty(diff)) {
           const message = t("panel.noChanges");
-          onSaved({ kind: "microorganism", id: initial.id }, message);
+          onSaved({ kind: "microorganism", id: initial.id }, message, true);
           return message;
         }
         const saved = initial
           ? await api.updateMicroorganism(initial.id, diff)
           : await api.createMicroorganism(fields);
-        const message = t("panel.saved", { name: saved.scientific_name });
+        const message = initial
+          ? t("panel.savedPlain")
+          : t("panel.saved", { name: saved.scientific_name });
         onSaved({ kind: "microorganism", id: saved.id }, message);
         return message;
       }}

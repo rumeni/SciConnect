@@ -26,6 +26,9 @@ export type CreatedInstitution = Institution & {
   status: string;
   latitude: number | null;
   longitude: number | null;
+  location_manual?: boolean;
+  /** Only in the answer to an edit: the address changed, but the pin could not move. */
+  location_stale?: boolean;
 };
 
 export type Microorganism = {
@@ -248,6 +251,8 @@ export type AnalysisRef = {
   role: string | null;
   usage: string | null;
   institution: InstitutionRef | null;
+  /** Under its institution only: connections it lacks, so some searches miss it. */
+  missing?: ("instrument" | "target")[] | null;
 };
 
 export type TargetRef = {
@@ -278,6 +283,8 @@ export type InstitutionDetailView = {
   status: string;
   latitude: number | null;
   longitude: number | null;
+  /** The pin was placed by hand, so an address change does not move it. */
+  location_manual: boolean;
   instruments: InstrumentRef[];
   analyses: AnalysisRef[];
   researchers: PersonRef[];
