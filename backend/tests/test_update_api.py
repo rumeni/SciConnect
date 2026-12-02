@@ -60,9 +60,7 @@ def test_a_required_field_cannot_be_cleared(client: TestClient) -> None:
 def test_an_optional_field_can_be_cleared(client: TestClient) -> None:
     institution = _institution(client)
 
-    body = _patch(
-        client, f"/catalog/institutions/{institution['id']}", {"website": ""}
-    ).json()
+    body = _patch(client, f"/catalog/institutions/{institution['id']}", {"website": ""}).json()
 
     assert body["website"] is None
 
@@ -71,9 +69,7 @@ def test_a_moved_institution_is_looked_up_again(client: TestClient, use_geocoder
     institution = _institution(client)
     asked = use_geocoder(Location(latitude=45.25, longitude=19.84, label="Stub"))
 
-    body = _patch(
-        client, f"/catalog/institutions/{institution['id']}", {"city": "Novi Sad"}
-    ).json()
+    body = _patch(client, f"/catalog/institutions/{institution['id']}", {"city": "Novi Sad"}).json()
 
     assert asked == ["Novi Sad, Serbia"]
     assert (body["latitude"], body["longitude"]) == (45.25, 19.84)
@@ -206,9 +202,7 @@ def test_a_microorganism_is_renamed_but_not_onto_another(client: TestClient) -> 
     first = _create(client, "/catalog/microorganisms", {"scientific_name": "E. coli"})
     _create(client, "/catalog/microorganisms", {"scientific_name": "S. aureus"})
 
-    edited = _patch(
-        client, f"/catalog/microorganisms/{first['id']}", {"common_name": "Coli"}
-    )
+    edited = _patch(client, f"/catalog/microorganisms/{first['id']}", {"common_name": "Coli"})
     clash = _patch(
         client, f"/catalog/microorganisms/{first['id']}", {"scientific_name": "S. aureus"}
     )
@@ -216,3 +210,58 @@ def test_a_microorganism_is_renamed_but_not_onto_another(client: TestClient) -> 
     assert edited.status_code == 200
     assert edited.json()["common_name"] == "Coli"
     assert clash.status_code == 409
+
+
+def test_an_edit_cannot_move_a_record_to_another_institution(client: TestClient) -> None:
+    """Ownership is what keeps every link inside one institution, so it is not editable."""
+    home = _institution(client, "Home Institute")
+    other = _institution(client, "Other Institute")
+    pcr = _create(client, "/catalog/instrument-types", {"name": "PCR"})
+    culture = _create(client, "/catalog/analysis-types", {"name": "Culture"})
+    instrument = _create(
+        client,
+        "/catalog/institution-instruments",
+        {"institution_id": home["id"], "instrument_type_id": pcr["id"]},
+    )
+    analysis = _create(
+        client,
+        "/catalog/institution-analyses",
+        {"institution_id": home["id"], "analysis_type_id": culture["id"]},
+    )
+    researcher = _create(
+        client, "/catalog/researchers", {"institution_id": home["id"], "full_name": "Ana"}
+    )
+
+    moved = [
+        _patch(
+            client,
+            f"/catalog/institution-instruments/{instrument['id']}",
+            {"institution_id": other["id"]},
+        ).json(),
+        _patch(
+            client,
+            f"/catalog/institution-analyses/{analysis['id']}",
+            {"institution_id": other["id"]},
+        ).json(),
+        _patch(
+            client, f"/catalog/researchers/{researcher['id']}", {"institution_id": other["id"]}
+        ).json(),
+    ]
+
+    assert [record["institution_id"] for record in moved] == [home["id"]] * 3
+
+
+def test_a_turnaround_must_stay_positive(client: TestClient) -> None:
+    institution = _institution(client)
+    culture = _create(client, "/catalog/analysis-types", {"name": "Culture"})
+    analysis = _create(
+        client,
+        "/catalog/institution-analyses",
+        {"institution_id": institution["id"], "analysis_type_id": culture["id"]},
+    )
+
+    response = _patch(
+        client, f"/catalog/institution-analyses/{analysis['id']}", {"turnaround_days": 0}
+    )
+
+    assert response.status_code == 422
