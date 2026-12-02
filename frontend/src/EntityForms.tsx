@@ -8,6 +8,7 @@
 import { KeyboardEvent, useState } from "react";
 import { api } from "./api";
 import { institutionOptionLabel } from "./adminCatalog";
+import { SearchSelect } from "./choices";
 import { CreateForm, Input, Select } from "./form";
 import { useT, type MessageKey, type Translate } from "./i18n";
 import { PinMap } from "./LocationMap";
@@ -98,19 +99,17 @@ function InstitutionChoice({
     );
   }
   return (
-    <Select
+    <SearchSelect
       label={t("manage.field.institution")}
       value={value}
       onChange={onChange}
       placeholder={t("manage.pick.institution")}
+      options={catalogs.institutions.map((item) => ({
+        id: item.id,
+        label: institutionOptionLabel(item, t),
+      }))}
       required
-    >
-      {catalogs.institutions.map((item) => (
-        <option key={item.id} value={item.id}>
-          {institutionOptionLabel(item, t)}
-        </option>
-      ))}
-    </Select>
+    />
   );
 }
 
@@ -757,19 +756,14 @@ function TypeSelect({
 
   return (
     <div className="type-select">
-      <Select
+      <SearchSelect
         label={label}
         value={value}
         onChange={onChange}
         placeholder={t("manage.pick.type")}
+        options={offered.map((item) => ({ id: item.id, label: item.name }))}
         required
-      >
-        {offered.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.name}
-          </option>
-        ))}
-      </Select>
+      />
       {adding ? (
         <div className="type-select-new">
           <label>
@@ -941,19 +935,14 @@ function LinkForm({
         return message;
       }}
     >
-      <Select
+      <SearchSelect
         label={optionLabel}
         value={selected}
         onChange={setSelected}
         placeholder={optionPlaceholder}
+        options={choices.map((item) => ({ id: item.value, label: item.label }))}
         required
-      >
-        {choices.map((item) => (
-          <option key={item.value} value={item.value}>
-            {item.label}
-          </option>
-        ))}
-      </Select>
+      />
       {roles && (
         <Select
           label={roleLabel ?? t("manage.field.role")}

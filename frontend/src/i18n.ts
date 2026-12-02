@@ -441,6 +441,8 @@ const en = {
   "api.retry": "Try again in {seconds} s.",
   "api.requestFailed": "Request failed ({status})",
   // --- Side-panel forms ------------------------------------------------
+  "choice.typeToSearch": "Type to search, or pick from the list",
+  "choice.pickFromList": "Pick one of the suggestions from the list.",
   "panel.new": "New record",
   "panel.create.institution": "Create institution",
   "panel.create.instrument": "Create instrument",
@@ -939,6 +941,8 @@ const sr: Record<MessageKey, string> = {
   "api.retry": "Pokušajte ponovo za {seconds} s.",
   "api.requestFailed": "Zahtev nije uspeo ({status})",
   // --- Side-panel forms ------------------------------------------------
+  "choice.typeToSearch": "Upišite za pretragu ili izaberite sa liste",
+  "choice.pickFromList": "Izaberite jedan od predloga sa liste.",
   "panel.new": "Novi zapis",
   "panel.create.institution": "Kreiraj ustanovu",
   "panel.create.instrument": "Kreiraj instrument",

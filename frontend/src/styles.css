@@ -181,6 +181,20 @@ button[disabled] { cursor: progress; opacity: .55; }
 
 /* Filter autocomplete: a text field with suggestions below it, five rows visible, the rest scroll. */
 .combo-field { position: relative; --combo-row: 42px; }
+.combo-caret {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  color: var(--muted);
+  font-size: .8rem;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.combo-field input[role="combobox"] { padding-right: 34px; }
+.detail-panel .combo-list { width: 100%; max-width: none; }
+/* In a form, a long name wraps instead of being cut off. */
+.detail-panel .combo-list li { height: auto; min-height: var(--combo-row); padding: 9px 14px; }
+.detail-panel .combo-list li span { white-space: normal; line-height: 1.35; }
 input:disabled { color: var(--faint); cursor: not-allowed; }
 .combo-list {
   position: absolute;

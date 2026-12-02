@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Highlight, suggest, type Choice } from "./choices";
 import { useT, type MessageKey, type Translate } from "./i18n";
 import type {
   EntityRef,
@@ -187,50 +188,6 @@ export function SearchView({
           </div>
         )}
       </section>
-    </>
-  );
-}
-
-/** Lower-cases and strips diacritics, so "sabac" finds "Šabac". */
-function fold(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[đĐ]/g, "d")
-    .toLowerCase();
-}
-
-/** A value a filter can take: a record id, or for the city its name. */
-type Choice = { id: number | string; label: string };
-
-/** Every option matching the query, ranked: whole-label prefixes first, then word prefixes, then anywhere. */
-function suggest<T extends Choice>(options: T[], query: string): T[] {
-  const q = fold(query.trim());
-  if (!q) return options;
-  const ranked: { item: T; rank: number }[] = [];
-  for (const item of options) {
-    const label = fold(item.label);
-    const at = label.indexOf(q);
-    if (at < 0) continue;
-    const rank = at === 0 ? 0 : label.split(/[\s,.()\-/]+/).some((w) => w.startsWith(q)) ? 1 : 2;
-    ranked.push({ item, rank });
-  }
-  ranked.sort((a, b) => a.rank - b.rank);
-  return ranked.map((r) => r.item);
-}
-
-/** The label with the typed part in bold, as in a map search box. */
-function Highlight({ label, query }: { label: string; query: string }) {
-  const q = fold(query.trim());
-  // fold() keeps one character per character, so indexes line up with the label.
-  const folded = fold(label);
-  const at = q ? folded.indexOf(q) : -1;
-  if (at < 0 || folded.length !== label.length) return <>{label}</>;
-  return (
-    <>
-      {label.slice(0, at)}
-      <strong>{label.slice(at, at + q.length)}</strong>
-      {label.slice(at + q.length)}
     </>
   );
 }
