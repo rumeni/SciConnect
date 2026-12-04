@@ -1112,7 +1112,7 @@ def cleanup_demo(
         "eligible": sorted(row.slug for row in matched),
         "preserved": sorted(row.slug for row in candidates if row not in matched),
         "shared_reference_data": ("remove verified seed snapshot" if include_reference_data
-                                  else "shared types and organisms retained; unused demo suggestions removed"),
+                                  else "shared types retained; unused demo suggestions removed"),
     }
     if expected_report is not None and report != expected_report:
         raise ValueError("Catalog changed after preview; rerun the dry run before deleting.")
