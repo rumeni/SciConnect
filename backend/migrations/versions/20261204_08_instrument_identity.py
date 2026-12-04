@@ -17,6 +17,7 @@ KEYS = [
     "lower(trim(coalesce(model, '')))",
     "lower(trim(coalesce(display_name, '')))",
 ]
+TABLE = "institution_instruments"
 
 
 def upgrade():
@@ -30,12 +31,31 @@ def upgrade():
             "Duplicate instrument identities exist; give each physical unit a unique "
             "display name before migrating. No inventory was deleted."
         )
-    op.create_index(
-        "uq_instrument_identity", "institution_instruments",
-        [sa.text(key) for key in KEYS], unique=True,
-        postgresql_where=sa.text(PREDICATE), sqlite_where=sa.text(PREDICATE),
+    op.add_column(TABLE, sa.Column(
+        "identity_manufacturer", sa.String(160),
+        sa.Computed(KEYS[2], persisted=True),
+    ))
+    op.add_column(TABLE, sa.Column(
+        "identity_model", sa.String(160),
+        sa.Computed(KEYS[3], persisted=True),
+    ))
+    op.add_column(TABLE, sa.Column(
+        "identity_name", sa.String(200),
+        sa.Computed(
+            "CASE WHEN trim(coalesce(manufacturer, '') || coalesce(model, '') "
+            "|| coalesce(display_name, '')) = '' THEN NULL "
+            "ELSE lower(trim(coalesce(display_name, ''))) END",
+            persisted=True,
+        ),
+    ))
+    op.create_unique_constraint(
+        "uq_instrument_identity", TABLE,
+        ["institution_id", "instrument_type_id", "identity_manufacturer",
+         "identity_model", "identity_name"],
     )
 
 
 def downgrade():
-    op.drop_index("uq_instrument_identity", table_name="institution_instruments")
+    op.drop_constraint("uq_instrument_identity", TABLE, type_="unique")
+    for column in ("identity_name", "identity_model", "identity_manufacturer"):
+        op.drop_column(TABLE, column)

@@ -6,6 +6,7 @@ from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
+    Computed,
     DateTime,
     Float,
     ForeignKey,
@@ -15,7 +16,6 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
-    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import false
@@ -113,6 +113,23 @@ class InstitutionInstrument(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="operational")
     access_notes: Mapped[str | None] = mapped_column(Text)
 
+    # Generated rather than writable: direct SQL/imports use the same identity.
+    identity_manufacturer: Mapped[str | None] = mapped_column(
+        String(160), Computed("lower(trim(coalesce(manufacturer, '')))", persisted=True)
+    )
+    identity_model: Mapped[str | None] = mapped_column(
+        String(160), Computed("lower(trim(coalesce(model, '')))", persisted=True)
+    )
+    identity_name: Mapped[str | None] = mapped_column(
+        String(200),
+        Computed(
+            "CASE WHEN trim(coalesce(manufacturer, '') || coalesce(model, '') "
+            "|| coalesce(display_name, '')) = '' THEN NULL "
+            "ELSE lower(trim(coalesce(display_name, ''))) END",
+            persisted=True,
+        ),
+    )
+
     institution: Mapped[Institution] = relationship(back_populates="instruments")
     instrument_type: Mapped[InstrumentType] = relationship(
         back_populates="institution_instruments"
@@ -129,20 +146,9 @@ class InstitutionInstrument(TimestampMixin, Base):
             "status IN ('operational', 'maintenance', 'unavailable', 'archived')",
             name="valid_status",
         ),
-        Index(
-            "uq_instrument_identity", "institution_id", "instrument_type_id",
-            func.lower(func.trim(func.coalesce(manufacturer, ""))),
-            func.lower(func.trim(func.coalesce(model, ""))),
-            func.lower(func.trim(func.coalesce(display_name, ""))),
-            unique=True,
-            postgresql_where=text(
-                "trim(coalesce(manufacturer, '') || coalesce(model, '') "
-                "|| coalesce(display_name, '')) <> ''"
-            ),
-            sqlite_where=text(
-                "trim(coalesce(manufacturer, '') || coalesce(model, '') "
-                "|| coalesce(display_name, '')) <> ''"
-            ),
+        UniqueConstraint(
+            "institution_id", "instrument_type_id", "identity_manufacturer",
+            "identity_model", "identity_name", name="uq_instrument_identity",
         ),
         Index("ix_institution_instruments_type", "instrument_type_id", "institution_id"),
     )
