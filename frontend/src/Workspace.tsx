@@ -347,7 +347,7 @@ export function Workspace({
 
       {view === "search" ? (
         <SearchView
-          options={canEdit ? { ...options, microorganisms: [...new Map([...options.microorganisms, ...catalogs.microorganisms.map(o => ({ id: o.id, name: o.scientific_name }))].map(o => [o.id, o])).values()] } : options}
+          options={canEdit ? { ...options, microorganisms: [...new Map([...options.microorganisms, ...catalogs.microorganisms.map(o => ({ id: o.id, label: o.scientific_name }))].map(o => [o.id, o])).values()] } : options}
           filters={filters}
           onFilterChange={updateFilter}
           onSearch={() => void runSearch(filters)}
