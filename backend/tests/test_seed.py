@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import seed as seed_module
 from app.modules.catalog.models import (
     Institution,
     InstitutionAnalysisResearcher,
@@ -10,7 +11,6 @@ from app.modules.catalog.models import (
     InstrumentType,
     Researcher,
 )
-from app import seed as seed_module
 from app.seed import INSTITUTIONS, cleanup_demo, is_empty, reset_catalog, seed_catalog
 
 EXPECTED_RESEARCHERS = sum(len(spec["researchers"]) for spec in INSTITUTIONS)
