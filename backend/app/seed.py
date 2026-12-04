@@ -1055,7 +1055,8 @@ def cleanup_demo(
             (entry.manufacturer, kind, entry.model)
             for entry, kind in db.execute(
                 select(InstrumentCatalogEntry, InstrumentType.name)
-                .join(InstrumentType, InstrumentType.id == InstrumentCatalogEntry.instrument_type_id)
+                .join(InstrumentType,
+                      InstrumentType.id == InstrumentCatalogEntry.instrument_type_id)
             )
         }
         all_institutions = list(db.scalars(select(Institution.id)))
