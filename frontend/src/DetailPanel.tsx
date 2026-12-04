@@ -60,7 +60,7 @@ type Content = {
   subtitle?: string;
   status?: string;
   map?: { latitude: number; longitude: number; label: string } | { missing: string };
-  facts: { label: string; value: string }[];
+  facts: { label: string; value: string; href?: string }[];
   sections: {
     title: string;
     empty: string;
@@ -310,7 +310,10 @@ export function DetailPanel({
               onCatalogChanged={onChanged}
               onSaved={created}
               onDirty={() => { dirty.current = true; }}
-              onOpenExisting={ref => leave.current(() => onOpen(ref))}
+              onOpenExisting={(ref, hasDraft) => {
+                if (hasDraft) leave.current(() => onOpen(ref));
+                else { dirty.current = false; onOpen(ref); }
+              }}
               onCancel={stack.length > 1 ? onBack : onClose}
             />
           </>
@@ -445,7 +448,7 @@ export function DetailPanel({
                 {content.facts.map((fact) => (
                   <div key={fact.label}>
                     <dt>{fact.label}</dt>
-                    <dd>{fact.label === t("detail.fact.orcid") && /^(?:(?:https?:\/\/)?orcid\.org\/)?\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(fact.value) ? <a href={`https://orcid.org/${fact.value.split("/").pop()}`} target="_blank" rel="noopener noreferrer">{fact.value}</a> : fact.value}</dd>
+                    <dd>{fact.href ? <a href={fact.href} target="_blank" rel="noopener noreferrer">{fact.value}</a> : fact.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -827,8 +830,13 @@ const ownedAnalysisItem = (t: Translate, offering: AnalysisRef): LinkItem =>
     ),
   );
 
-const fact = (label: string, value: string | number | null | undefined) =>
-  value === null || value === undefined || value === "" ? [] : [{ label, value: String(value) }];
+const fact = (label: string, value: string | number | null | undefined, href?: string) =>
+  value === null || value === undefined || value === "" ? [] : [{ label, value: String(value), href }];
+
+const orcidHref = (value: string | null) => {
+  const id = value?.trim().match(/^(?:(?:https?:\/\/)?orcid\.org\/)?(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\/?$/i)?.[1];
+  return id ? "https://orcid.org/" + id.toUpperCase() : undefined;
+};
 
 function describe(detail: EntityDetail, t: Translate): Content {
   switch (detail.kind) {
@@ -903,7 +911,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
         facts: [
           ...fact(t("detail.fact.title"), item.title),
           ...fact(t("detail.fact.email"), item.email),
-          ...fact(t("detail.fact.orcid"), item.orcid),
+          ...fact(t("detail.fact.orcid"), item.orcid, orcidHref(item.orcid)),
           ...fact(t("manage.field.keywords"), item.keywords?.join(", ")),
         ],
         sections: [
@@ -1108,7 +1116,7 @@ type FormCallbacks = {
   onSaved: (ref: EntityRef, message: string, unchanged?: boolean) => void;
   onCancel: () => void;
   onDirty?: () => void;
-  onOpenExisting?: (ref: EntityRef) => void;
+  onOpenExisting?: (ref: EntityRef, hasDraft: boolean) => void;
 };
 
 /** The empty form for a new record of one kind. */

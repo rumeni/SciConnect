@@ -124,6 +124,7 @@ def test_feedback_migration_preserves_existing_records(scratch_url: URL) -> None
         downgrade(scratch_url, "20261202_06")
         with engine.connect() as db:
             assert db.execute(text("SELECT count(*) FROM researchers")).scalar_one() == 1
-            assert db.execute(text("SELECT count(*) FROM institution_instruments")).scalar_one() == 1
+            count = db.execute(text("SELECT count(*) FROM institution_instruments")).scalar_one()
+            assert count == 1
     finally:
         engine.dispose()

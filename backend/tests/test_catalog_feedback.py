@@ -69,3 +69,18 @@ def test_unlinked_organism_is_discoverable(client: TestClient):
     assert {"id": organism["id"], "label": "New organism"} in result["microorganisms"]
     result = client.get("/api/v1/capabilities/search", params={"microorganism_ids": organism["id"]})
     assert result.json()["total"] == 0
+
+
+def test_orcid_url_and_bare_id_are_the_same_identity(client: TestClient):
+    institution = create(client, "institutions", {
+        "name": "Research lab", "city": "Belgrade", "country": "Serbia",
+    })
+    data = {"institution_id": institution["id"], "full_name": "First"}
+    researcher = create(client, "researchers", {
+        **data, "orcid": "https://orcid.org/0000-0002-1825-0097/",
+    })
+    assert researcher["orcid"] == "0000-0002-1825-0097"
+    response = client.post("/api/v1/catalog/researchers", json={
+        **data, "full_name": "Second", "orcid": "0000-0002-1825-0097",
+    })
+    assert response.status_code == 409

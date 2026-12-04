@@ -5,7 +5,7 @@
  * it creates a new one. `onSaved` receives the record that now exists, so the
  * panel can move on to it and to what it needs next.
  */
-import { KeyboardEvent, useState } from "react";
+import { KeyboardEvent, useId, useState } from "react";
 import { api } from "./api";
 import { institutionOptionLabel } from "./adminCatalog";
 import { SearchSelect } from "./choices";
@@ -463,6 +463,7 @@ export function ResearcherForm({
   const [expertise, setExpertise] = useState(text(initial?.expertise));
   const [keywords, setKeywords] = useState<string[]>(initial?.keywords ?? []);
   const [keyword, setKeyword] = useState("");
+  const keywordListId = useId();
   const keywordOptions = [...new Map([...(catalogs.researcherKeywords ?? []), ...catalogs.researchers.flatMap(r => r.keywords ?? [])].map(k => [k.toLowerCase(), k] as const)).values()];
   const addKeyword = () => {
     const value = keyword.trim();
@@ -535,8 +536,8 @@ export function ResearcherForm({
       />
       <Input label={t("manage.field.expertise")} value={expertise} onChange={setExpertise} />
       <label><span>{t("manage.field.keywords")} ({keywords.length}/10)</span>
-        <input list="research-keywords" value={keyword} maxLength={100} disabled={keywords.length >= 10} onChange={e => setKeyword(e.target.value)} onKeyDown={e => { if(e.key === "Enter"){e.preventDefault();addKeyword();} }} />
-        <datalist id="research-keywords">{keywordOptions.map(k => <option key={k} value={k} />)}</datalist>
+        <input list={keywordListId} value={keyword} maxLength={100} disabled={keywords.length >= 10} onChange={e => setKeyword(e.target.value)} onKeyDown={e => { if(e.key === "Enter"){e.preventDefault();addKeyword();} }} />
+        <datalist id={keywordListId}>{keywordOptions.map(k => <option key={k} value={k} />)}</datalist>
       </label>
       <button type="button" disabled={!keyword.trim() || keywords.length >= 10} onClick={addKeyword}>{t("panel.addKeyword")}</button>
       <div>{keywords.map(k => <button type="button" key={k} aria-label={t("panel.removeKeyword", {keyword: k})} onClick={() => { setKeywords(keywords.filter(v => v !== k)); onDirty?.(); }}>{k} ×</button>)}</div>
@@ -671,9 +672,10 @@ export type MicroorganismValues = {
   description: string | null;
 };
 
-export function MicroorganismForm({ initial, onSaved, onCancel, catalogs, onOpenExisting }: FormProps<MicroorganismValues> & { catalogs?: Catalogs; onOpenExisting?: (ref: EntityRef) => void }) {
+export function MicroorganismForm({ initial, onSaved, onCancel, catalogs, onOpenExisting }: FormProps<MicroorganismValues> & { catalogs?: Catalogs; onOpenExisting?: (ref: EntityRef, hasDraft: boolean) => void }) {
   const t = useT();
   const [scientificName, setScientificName] = useState(text(initial?.scientific_name));
+  const [commonName, setCommonName] = useState(text(initial?.common_name));
   const [existingOrganism, setExistingOrganism] = useState("");
   const [description, setDescription] = useState(text(initial?.description));
 
@@ -687,7 +689,7 @@ export function MicroorganismForm({ initial, onSaved, onCancel, catalogs, onOpen
       onSubmit={async () => {
         const fields = {
           scientific_name: scientificName.trim(),
-          common_name: initial?.common_name ?? null,
+          common_name: initial ? blank(commonName) : null,
           description: blank(description),
         };
         const diff = changed(fields, initial);
@@ -706,13 +708,15 @@ export function MicroorganismForm({ initial, onSaved, onCancel, catalogs, onOpen
         return message;
       }}
     >
-      {!initial && catalogs && <SearchSelect label={t("search.organism")} value={existingOrganism} onChange={id => {setExistingOrganism(id); if(id) onOpenExisting?.({kind: "microorganism", id: Number(id)});}} placeholder={t("manage.pick.organism")} options={catalogs.microorganisms.map(o => ({id:o.id,label:o.scientific_name}))} />}
+      {!initial && catalogs && <SearchSelect label={t("search.organism")} value={existingOrganism} onChange={setExistingOrganism} placeholder={t("manage.pick.organism")} options={catalogs.microorganisms.map(o => ({id:o.id,label:o.scientific_name}))} />}
+      {!initial && existingOrganism && <button type="button" onClick={() => onOpenExisting?.({kind: "microorganism", id: Number(existingOrganism)}, Boolean(scientificName.trim() || description.trim()))}>{t("panel.openExisting")}</button>}
       <Input
         label={t("manage.field.scientificName")}
         value={scientificName}
         onChange={setScientificName}
         required
       />
+      {initial?.common_name && <Input label={t("manage.field.commonName")} value={commonName} onChange={setCommonName} />}
       <Input
         label={t("manage.field.notes")}
         value={description}

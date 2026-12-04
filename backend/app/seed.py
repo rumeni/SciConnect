@@ -953,7 +953,7 @@ def seed(*, reset: bool = False) -> str:
         return "\n".join(notes)
 
 
-def _unchanged_demo(institution: Institution, spec: dict) -> bool:
+def _unchanged_demo(institution: Institution, spec: dict, orcids: dict) -> bool:
     """Legacy seed lacks provenance: preserve every uncertain or modified record."""
     fields = (
         "name", "slug", "description", "address", "city", "country",
@@ -975,7 +975,7 @@ def _unchanged_demo(institution: Institution, spec: dict) -> bool:
                    if (p.full_name, p.title, p.expertise, p.email)
                    == (name, title, expertise, _contact(name))
                    and p.status == "active" and not p.keywords
-                   and p.orcid and p.orcid.startswith("0000-0002-")), None)
+                   and p.orcid == orcids[(spec["slug"], key)]), None)
         for key, name, title, expertise in spec["researchers"]
     }
     if (
@@ -1016,7 +1016,13 @@ def cleanup_demo(db: Session, *, dry_run: bool = True) -> dict:
     """Remove unchanged seed institutions, preserving shared reference records."""
     specs = {spec["slug"]: spec for spec in INSTITUTIONS}
     candidates = list(db.scalars(select(Institution).where(Institution.slug.in_(specs))))
-    matched = [row for row in candidates if _unchanged_demo(row, specs[row.slug])]
+    orcids = {}
+    serial = 0
+    for spec in INSTITUTIONS:
+        for key, *_ in spec["researchers"]:
+            serial += 1
+            orcids[(spec["slug"], key)] = f"0000-0002-{serial:04d}-0000"
+    matched = [row for row in candidates if _unchanged_demo(row, specs[row.slug], orcids)]
     counts = {
         "institutions": len(matched),
         "instruments": sum(len(row.instruments) for row in matched),
