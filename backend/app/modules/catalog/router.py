@@ -107,10 +107,12 @@ def _commit(db: Session, work):
     except IntegrityError as error:
         db.rollback()
         logger.info("Write rejected by a database constraint: %s", error)
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "That record conflicts with one that already exists.",
-        ) from error
+        constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+        message = {
+            "uq_instrument_identity": "This institution already has that instrument",
+            "uq_institution_analysis_type": "This institution already offers that analysis type",
+        }.get(constraint, "That record conflicts with one that already exists.")
+        raise HTTPException(status.HTTP_409_CONFLICT, message) from error
     return result
 
 

@@ -843,7 +843,7 @@ def filter_options(db: Session, filters: CapabilityFilters) -> FilterOptions:
     ]
     # Unlinked organisms are discoverable when no other facet is selected.
     if not (filters.institution_ids or filters.instrument_type_ids or filters.analysis_type_ids
-            or filters.researcher_ids or filters.city):
+            or filters.researcher_ids or filters.city or filters.country):
         organism_pairs = list(db.execute(select(Microorganism.id, Microorganism.scientific_name)))
 
     return FilterOptions(

@@ -42,3 +42,30 @@ def test_instrument_duplicates_and_reusable_catalog(client: TestClient):
     entries = client.get("/api/v1/catalog/instrument-catalog").json()
     assert {"manufacturer": "Bio-Rad", "model": "CFX96",
             "instrument_type_id": kind["id"]} in entries
+
+
+def test_identical_physical_units_can_have_distinct_names(client: TestClient):
+    institution = create(client, "institutions", {
+        "name": "Research lab", "city": "Belgrade", "country": "Serbia",
+    })
+    kind = create(client, "instrument-types", {"name": "PCR"})
+    base = {"institution_id": institution["id"], "instrument_type_id": kind["id"]}
+    first = create(client, "institution-instruments", {
+        **base, "manufacturer": "Bio-Rad", "model": "CFX96", "display_name": "Unit 1",
+    })
+    second = create(client, "institution-instruments", {
+        **base, "manufacturer": "Bio-Rad", "model": "CFX96", "display_name": "Unit 2",
+    })
+    assert first["id"] != second["id"]
+    url = f"/api/v1/catalog/institution-instruments/{second['id']}"
+    assert client.patch(url, json={"display_name": " unit 1 "}).status_code == 409
+    create(client, "institution-instruments", base)
+    create(client, "institution-instruments", base)
+
+
+def test_unlinked_organism_is_discoverable(client: TestClient):
+    organism = create(client, "microorganisms", {"scientific_name": "New organism"})
+    result = client.get("/api/v1/capabilities/filter-options").json()
+    assert {"id": organism["id"], "label": "New organism"} in result["microorganisms"]
+    result = client.get("/api/v1/capabilities/search", params={"microorganism_ids": organism["id"]})
+    assert result.json()["total"] == 0

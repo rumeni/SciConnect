@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import false
@@ -127,6 +128,21 @@ class InstitutionInstrument(TimestampMixin, Base):
         CheckConstraint(
             "status IN ('operational', 'maintenance', 'unavailable', 'archived')",
             name="valid_status",
+        ),
+        Index(
+            "uq_instrument_identity", "institution_id", "instrument_type_id",
+            func.lower(func.trim(func.coalesce(manufacturer, ""))),
+            func.lower(func.trim(func.coalesce(model, ""))),
+            func.lower(func.trim(func.coalesce(display_name, ""))),
+            unique=True,
+            postgresql_where=text(
+                "trim(coalesce(manufacturer, '') || coalesce(model, '') "
+                "|| coalesce(display_name, '')) <> ''"
+            ),
+            sqlite_where=text(
+                "trim(coalesce(manufacturer, '') || coalesce(model, '') "
+                "|| coalesce(display_name, '')) <> ''"
+            ),
         ),
         Index("ix_institution_instruments_type", "instrument_type_id", "institution_id"),
     )

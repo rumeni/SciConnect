@@ -1,3 +1,4 @@
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -14,6 +15,17 @@ def _blank_to_none(value: Any) -> Any:
     if isinstance(value, str) and not value.strip():
         return None
     return value.strip() if isinstance(value, str) else value
+
+
+def _canonical_orcid(value: Any) -> Any:
+    if isinstance(value, str):
+        match = re.fullmatch(
+            r"(?:(?:https?://)?orcid\.org/)?(\d{4}-\d{4}-\d{4}-\d{3}[\dXx])/?",
+            value.strip(), re.IGNORECASE,
+        )
+        if match:
+            return match.group(1).upper()
+    return value
 
 
 class ORMModel(BaseModel):
@@ -260,6 +272,8 @@ class ResearcherCreate(BaseModel):
     expertise: str | None = None
     keywords: list[str] = Field(default_factory=list, max_length=10)
 
+    _normalize_orcid = field_validator("orcid", mode="before")(_canonical_orcid)
+
     @field_validator("keywords")
     @classmethod
     def validate_keywords(cls, values: list[str]) -> list[str]:
@@ -366,6 +380,8 @@ class ResearcherUpdate(_PartialUpdate):
     orcid: str | None = Field(default=None, max_length=40)
     expertise: str | None = None
     keywords: list[str] = Field(default_factory=list, max_length=10)
+
+    _normalize_orcid = field_validator("orcid", mode="before")(_canonical_orcid)
 
     @field_validator("keywords")
     @classmethod
