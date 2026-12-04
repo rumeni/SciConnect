@@ -129,7 +129,7 @@ try {
     await close();
     await openRecord(analysisName);
     await dialog.locator(".detail-edit").click();
-    await dialog.getByLabel(t.availability, { exact: true }).selectOption("available");
+    await dialog.locator("select").filter({ has: page.locator('option[value="available"]') }).selectOption("available");
     await button(dialog, t.save).click();
     await dialog.locator(".detail-edit").waitFor();
     assert.equal((await api("/catalog/institution-analyses/" + offering.id)).availability, "available");
