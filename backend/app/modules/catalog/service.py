@@ -528,6 +528,31 @@ def _remember_instrument(db: Session, unit: InstitutionInstrument) -> None:
         ))
 
 
+def remove_instrument_catalog_entry(
+    db: Session, type_id: int, manufacturer: str, model: str,
+) -> int:
+    _get_or_404(db, InstrumentType, type_id, "Instrument type")
+    db.execute(
+        select(InstrumentType.id).where(InstrumentType.id == type_id)
+        .with_for_update(key_share=True)
+    )
+    key = (_instrument_key(manufacturer), _instrument_key(model))
+    units = db.scalars(
+        select(InstitutionInstrument).where(InstitutionInstrument.instrument_type_id == type_id)
+    )
+    if any((_instrument_key(u.manufacturer), _instrument_key(u.model)) == key for u in units):
+        raise ConflictError("Catalog entry is still used by an instrument")
+    entries = list(db.scalars(
+        select(InstrumentCatalogEntry).where(InstrumentCatalogEntry.instrument_type_id == type_id)
+    ))
+    matched = [r for r in entries
+               if (_instrument_key(r.manufacturer), _instrument_key(r.model)) == key]
+    for entry in matched:
+        db.delete(entry)
+    db.flush()
+    return len(matched)
+
+
 def create_institution_instrument(
     db: Session, payload: InstitutionInstrumentCreate
 ) -> InstitutionInstrument:

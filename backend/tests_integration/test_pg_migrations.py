@@ -107,8 +107,8 @@ def test_feedback_migration_preserves_existing_records(scratch_url: URL) -> None
                 INSERT INTO instrument_types (name) VALUES ('PCR') RETURNING id
             """)).scalar_one()
             db.execute(text("""
-                INSERT INTO researchers (institution_id, full_name, status)
-                VALUES (:id, 'Existing researcher', 'active')
+                INSERT INTO researchers (institution_id, full_name, status, orcid)
+                VALUES (:id, 'Existing researcher', 'active', 'https://orcid.org/0000-0002-1825-0097')
             """), {"id": institution})
             db.execute(text("""
                 INSERT INTO institution_instruments
@@ -118,6 +118,9 @@ def test_feedback_migration_preserves_existing_records(scratch_url: URL) -> None
         upgrade(scratch_url)
         with engine.connect() as db:
             assert db.execute(text("SELECT keywords FROM researchers")).scalar_one() == []
+            assert db.execute(text("SELECT orcid FROM researchers")).scalar_one() == (
+                "0000-0002-1825-0097"
+            )
             assert db.execute(text("SELECT manufacturer, model FROM instrument_catalog_entries"
                                    )).one() == ("Bio-Rad", "CFX96")
             assert db.execute(text("SELECT count(*) FROM institutions")).scalar_one() == 1

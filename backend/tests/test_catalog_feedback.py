@@ -84,3 +84,21 @@ def test_orcid_url_and_bare_id_are_the_same_identity(client: TestClient):
         **data, "full_name": "Second", "orcid": "0000-0002-1825-0097",
     })
     assert response.status_code == 409
+
+
+def test_unused_catalog_typo_can_be_removed(client: TestClient):
+    institution = create(client, "institutions", {
+        "name": "Research lab", "city": "Belgrade", "country": "Serbia",
+    })
+    kind = create(client, "instrument-types", {"name": "PCR"})
+    unit = create(client, "institution-instruments", {
+        "institution_id": institution["id"], "instrument_type_id": kind["id"],
+        "manufacturer": "Typo", "model": "CFX96",
+    })
+    params = {"instrument_type_id": kind["id"], "manufacturer": "typo", "model": "cfx96"}
+    url = "/api/v1/catalog/instrument-catalog"
+    assert client.delete(url, params=params).status_code == 409
+    client.patch(f"/api/v1/catalog/institution-instruments/{unit['id']}",
+                 json={"manufacturer": "Correct"})
+    assert client.delete(url, params=params).json() == {"removed": 1}
+    assert all(row["manufacturer"] != "Typo" for row in client.get(url).json())

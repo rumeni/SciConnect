@@ -120,7 +120,7 @@ try {
     await dialog.getByLabel(t.publicName, { exact: true }).fill(analysisName);
     await button(dialog, t.createAnalysis).click();
     await heading(analysisName);
-    const linkForm = dialog.locator("form.card-form").filter({ has: dialog.getByRole("button", { name: t.linkInstrument, exact: true }) });
+    const linkForm = dialog.locator("form.card-form").filter({ has: page.getByRole("button", { name: t.linkInstrument, exact: true }) });
     await choose(linkForm, t.instrument, instrumentName);
     await button(linkForm, t.linkInstrument).click();
     await dialog.locator(".link-row").filter({ hasText: instrumentName }).waitFor();

@@ -243,6 +243,15 @@ def list_instrument_catalog(db: DbSession, guest: Guest) -> list[InstrumentCatal
     return list(unique.values())
 
 
+@router.delete("/catalog/instrument-catalog")
+def remove_instrument_catalog_entry(
+    db: DbSession, instrument_type_id: int, manufacturer: str = "", model: str = "",
+) -> dict[str, int]:
+    return {"removed": _commit(db, lambda: service.remove_instrument_catalog_entry(
+        db, instrument_type_id, manufacturer, model
+    ))}
+
+
 @router.get("/admin/catalog/researcher-keywords", response_model=list[str])
 def list_researcher_keywords(db: DbSession, guest: Guest) -> list[str]:
     if guest:

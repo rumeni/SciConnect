@@ -3,6 +3,8 @@
 Revision ID: 20261204_07
 Revises: 20261202_06
 """
+import re
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -13,6 +15,33 @@ depends_on = None
 
 
 def upgrade():
+    # Canonicalize known ORCID URL variants. Never merge researcher identities.
+    connection = op.get_bind()
+    seen = {}
+    changes = []
+    for record in connection.execute(sa.text("SELECT id, orcid FROM researchers")):
+        if not record.orcid:
+            continue
+        match = re.fullmatch(
+            r"(?:(?:https?://)?orcid\.org/)?(\d{4}-\d{4}-\d{4}-\d{3}[\dXx])/?",
+            record.orcid.strip(), re.IGNORECASE,
+        )
+        if not match:
+            continue
+        normalized = match.group(1).upper()
+        if normalized in seen:
+            raise RuntimeError(
+                "Duplicate ORCID identities: resolve researcher IDs "
+                f"{seen[normalized]} and {record.id} before migration."
+            )
+        seen[normalized] = record.id
+        if normalized != record.orcid:
+            changes.append({"id": record.id, "orcid": normalized})
+    if changes:
+        connection.execute(
+            sa.text("UPDATE researchers SET orcid = :orcid WHERE id = :id"), changes
+        )
+
     op.add_column(
         "researchers", sa.Column("keywords", sa.JSON(), nullable=False, server_default="[]")
     )
