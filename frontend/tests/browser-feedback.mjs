@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+const base = "http://127.0.0.1:8000/api/v1";
+const token = process.env.APP_ADMIN_TOKEN;
+const browser = await chromium.launch({ headless: true });
+async function api(path, method = "GET", payload) {
+  const response = await fetch(base + path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Admin-Token": token },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  assert.ok(response.ok, method + " " + path + ": " + response.status + " " + (response.ok ? "" : await response.text()));
+  return response.json();
+}
+const labels = {
+  sr: {
+    contribute: "Dodaj i poveži", createInstitution: "Kreiraj ustanovu",
+    name: "Naziv", city: "Grad", country: "Država",
+    addInstrument: "Dodaj instrument", instrumentType: "Tip instrumenta",
+    displayName: "Prikazni naziv", manufacturer: "Proizvođač", model: "Model",
+    createInstrument: "Kreiraj instrument", addAnalysis: "Dodaj analizu",
+    analysisType: "Tip analize", publicName: "Javni naziv",
+    createAnalysis: "Kreiraj ponuđenu analizu", linkInstrument: "Poveži instrument",
+    instrument: "Instrument", createMicro: "Kreiraj mikroorganizam",
+    scientificName: "Naziv mikroorganizma (eng., lat.)", createOrganism: "Kreiraj organizam",
+    connectAnalysis: "Poveži analizu", analysis: "Analiza", target: "Ciljni organizam",
+    openExisting: "Otvori postojeći mikroorganizam", addResearcher: "Dodaj istraživača",
+    fullName: "Ime i prezime", keywords: "Ključne reči", addKeyword: "Dodaj ključnu reč",
+    removeKeyword: "Ukloni PCR", createResearcher: "Kreiraj istraživača",
+    save: "Sačuvaj izmene", availability: "Dostupnost",
+  },
+  en: {
+    contribute: "Add & connect", createInstitution: "Create institution",
+    name: "Name", city: "City", country: "Country",
+    addInstrument: "Add instrument", instrumentType: "Instrument type",
+    displayName: "Display name", manufacturer: "Manufacturer", model: "Model",
+    createInstrument: "Create instrument", addAnalysis: "Add analysis",
+    analysisType: "Analysis type", publicName: "Public name",
+    createAnalysis: "Create analysis offering", linkInstrument: "Link instrument",
+    instrument: "Instrument", createMicro: "Create microorganism",
+    scientificName: "Scientific name", createOrganism: "Create organism",
+    connectAnalysis: "Connect analysis", analysis: "Analysis", target: "Target organism",
+    openExisting: "Open existing microorganism", addResearcher: "Add researcher",
+    fullName: "Full name", keywords: "Keywords", addKeyword: "Add keyword",
+    removeKeyword: "Remove PCR", createResearcher: "Create researcher",
+    save: "Save changes", availability: "Availability",
+  },
+};
+
+try {
+  const type = await api("/catalog/instrument-types", "POST", { name: "Browser PCR system" });
+  const analysisType = await api("/catalog/analysis-types", "POST", { name: "Browser PCR analysis" });
+  for (const [lang, t] of Object.entries(labels)) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    page.on("pageerror", error => console.error("Page error:", error));
+    await page.addInitScript(({ lang, token }) => {
+      sessionStorage.setItem("sciconnect.adminKey", token);
+      localStorage.setItem("sciconnect.lang", lang);
+      localStorage.setItem("sciconnect.location-asked", "yes");
+    }, { lang, token });
+    await page.goto("http://localhost:5173");
+    const dialog = page.locator(".detail-panel");
+    const close = async () => {
+      await dialog.locator(".detail-bar button").last().click();
+      await dialog.waitFor({ state: "hidden" });
+    };
+    const heading = name => dialog.getByRole("heading", { name, exact: true, level: 2 }).waitFor();
+    const choose = async (scope, label, value) => {
+      const input = scope.getByRole("combobox", { name: label, exact: true });
+      await input.fill(value);
+      await scope.getByRole("option").filter({ hasText: value }).first().click();
+    };
+    const openRecord = async name => {
+      await page.locator(".entity-search input").fill(name);
+      await page.locator(".entity-results [role=option]").filter({ hasText: name }).first().click();
+      await heading(name);
+    };
+    const inst = "Browser laboratory " + lang;
+    const instrumentName = "Browser device " + lang;
+    const analysisName = "Browser offering " + lang;
+    const organismName = "Browser organism " + lang;
+    const researcherName = "Browser researcher " + lang;
+    const orcid = lang === "sr" ? "0000-0002-1825-0097" : "0000-0001-5109-3700";
+    const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+
+    await button(page, t.contribute).click();
+    await page.locator(".create-card").filter({ hasText: t.createInstitution }).click();
+    await dialog.getByLabel(t.name, { exact: true }).fill(inst);
+    await dialog.getByLabel(t.city, { exact: true }).fill("Belgrade");
+    await dialog.getByLabel(t.country, { exact: true }).fill("Serbia");
+    await button(dialog, t.createInstitution).click();
+    await heading(inst);
+    const institution = (await api("/catalog/institutions")).find(row => row.name === inst);
+    assert.ok(institution);
+
+    await dialog.getByRole("button", { name: new RegExp(t.addInstrument) }).click();
+    await choose(dialog, t.instrumentType, type.name);
+    await dialog.getByLabel(t.displayName, { exact: true }).fill(instrumentName);
+    await dialog.getByLabel(t.manufacturer, { exact: true }).fill("Browser-Maker");
+    await dialog.getByLabel(t.model, { exact: true }).fill("Browser-Model");
+    await button(dialog, t.createInstrument).click();
+    await heading(instrumentName);
+    await dialog.locator(".detail-edit").click();
+    await dialog.getByLabel(t.manufacturer, { exact: true }).fill("Browser-Maker corrected");
+    assert.equal(await dialog.getByLabel(t.model, { exact: true }).inputValue(), "Browser-Model");
+    await button(dialog, t.save).click();
+    await heading(instrumentName);
+    await dialog.locator(".detail-edit").waitFor();
+    const unit = (await api("/catalog/institution-instruments")).find(row => row.display_name === instrumentName);
+    assert.equal(unit.model, "Browser-Model");
+    assert.equal(unit.manufacturer, "Browser-Maker corrected");
+    await close();
+
+    await openRecord(inst);
+    await dialog.getByRole("button", { name: new RegExp(t.addAnalysis) }).click();
+    await choose(dialog, t.analysisType, analysisType.name);
+    await dialog.getByLabel(t.publicName, { exact: true }).fill(analysisName);
+    await button(dialog, t.createAnalysis).click();
+    await heading(analysisName);
+    const linkForm = dialog.locator("form.card-form").filter({ has: dialog.getByRole("button", { name: t.linkInstrument, exact: true }) });
+    await choose(linkForm, t.instrument, instrumentName);
+    await button(linkForm, t.linkInstrument).click();
+    await dialog.locator(".link-row").filter({ hasText: instrumentName }).waitFor();
+    const offering = (await api("/catalog/institution-analyses")).find(row => row.public_name === analysisName);
+    await api("/catalog/institution-analyses/" + offering.id, "PATCH", { availability: "limited" });
+    await close();
+    await openRecord(analysisName);
+    await dialog.locator(".detail-edit").click();
+    await dialog.getByLabel(t.availability, { exact: true }).selectOption("available");
+    await button(dialog, t.save).click();
+    await dialog.locator(".detail-edit").waitFor();
+    assert.equal((await api("/catalog/institution-analyses/" + offering.id)).availability, "available");
+    await close();
+
+    await page.locator(".create-card").filter({ hasText: t.createMicro }).click();
+    await dialog.getByLabel(t.scientificName, { exact: true }).fill(organismName);
+    await button(dialog, t.createOrganism).click();
+    await heading(organismName);
+    const organism = (await api("/catalog/microorganisms")).find(row => row.scientific_name === organismName);
+    assert.ok((await api("/capabilities/filter-options")).microorganisms.some(row => row.id === organism.id));
+    await choose(dialog, t.analysis, analysisName);
+    await button(dialog, t.connectAnalysis).click();
+    await dialog.locator(".link-row").filter({ hasText: analysisName }).waitFor();
+    const search = await api("/capabilities/search?microorganism_ids=" + organism.id + "&instrument_type_ids=" + type.id);
+    assert.equal(search.total, 1);
+    await close();
+    await page.locator(".create-card").filter({ hasText: t.createMicro }).click();
+    await choose(dialog, t.target, organismName);
+    await button(dialog, t.openExisting).click();
+    await heading(organismName);
+    assert.equal(await dialog.locator(".detail-notice").count(), 0);
+    await close();
+
+    await openRecord(inst);
+    await dialog.getByRole("button", { name: new RegExp(t.addResearcher) }).click();
+    await dialog.getByLabel(t.fullName, { exact: true }).fill(researcherName);
+    await dialog.getByLabel("ORCID", { exact: true }).fill("https://orcid.org/" + orcid);
+    await dialog.getByLabel(new RegExp(t.keywords)).fill("PCR");
+    await button(dialog, t.addKeyword).click();
+    await dialog.getByLabel(new RegExp(t.keywords)).fill("Microbiology");
+    await button(dialog, t.createResearcher).click();
+    await heading(researcherName);
+    assert.equal(await dialog.getByRole("link", { name: orcid }).getAttribute("href"), "https://orcid.org/" + orcid);
+    const person = (await api("/catalog/researchers")).find(row => row.full_name === researcherName);
+    assert.deepEqual(person.keywords, ["PCR", "Microbiology"]);
+    await dialog.locator(".detail-edit").click();
+    await button(dialog, t.removeKeyword).click();
+    const confirm = page.waitForEvent("dialog");
+    const closeClick = dialog.locator(".detail-bar button").last().click();
+    const confirmation = await confirm;
+    assert.equal(confirmation.type(), "confirm");
+    await confirmation.dismiss();
+    await closeClick;
+    await button(dialog, t.save).click();
+    await dialog.locator(".detail-edit").waitFor();
+    assert.deepEqual((await api("/catalog/researchers/" + person.id)).keywords, ["Microbiology"]);
+    await close();
+    await context.close();
+    console.log("Browser acceptance PASS:", lang);
+  }
+} finally {
+  await browser.close();
+}
