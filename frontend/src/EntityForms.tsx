@@ -61,6 +61,7 @@ type FormProps<T> = {
   initial?: T;
   onSaved: Saved;
   onCancel: () => void;
+  onDirty?: () => void;
 };
 
 /** Cancel beside the save button. */
@@ -413,7 +414,7 @@ export function InstrumentForm({
       <Input
         label={t("manage.field.manufacturer")}
         value={manufacturer}
-        onChange={value => { setManufacturer(value); setModel(""); }}
+        onChange={setManufacturer}
         suggestions={[...new Set([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.manufacturer ?? "").filter(Boolean))]}
       />
       <Input label={t("manage.field.model")} value={model} onChange={setModel}
@@ -451,6 +452,7 @@ export function ResearcherForm({
   catalogs,
   onSaved,
   onCancel,
+  onDirty,
 }: FormProps<ResearcherValues> & { institutionId?: number; catalogs: Catalogs }) {
   const t = useT();
   const [owner, setOwner] = useState("");
@@ -461,11 +463,11 @@ export function ResearcherForm({
   const [expertise, setExpertise] = useState(text(initial?.expertise));
   const [keywords, setKeywords] = useState<string[]>(initial?.keywords ?? []);
   const [keyword, setKeyword] = useState("");
-  const keywordOptions = [...new Set(catalogs.researchers.flatMap(r => r.keywords ?? []))];
+  const keywordOptions = [...new Map(catalogs.researchers.flatMap(r => r.keywords ?? []).map(k => [k.toLowerCase(), k])).values()];
   const addKeyword = () => {
     const value = keyword.trim();
     if (value && keywords.length < 10 && !keywords.some(k => k.toLowerCase() === value.toLowerCase())) {
-      setKeywords([...keywords, value]); setKeyword("");
+      setKeywords([...keywords, value]); setKeyword(""); onDirty?.();
     }
   };
   const [status, setStatus] = useState(initial?.status ?? "active");
@@ -478,13 +480,16 @@ export function ResearcherForm({
       onDone={() => undefined}
       actions={<CancelButton onCancel={onCancel} />}
       onSubmit={async () => {
+        const pending = keyword.trim();
+        const nextKeywords = pending && !keywords.some(k => k.toLowerCase() === pending.toLowerCase()) ? [...keywords, pending] : keywords;
+        if (nextKeywords.length > 10) throw new Error(t("panel.keywordLimit"));
         const fields = {
           full_name: fullName.trim(),
           title: blank(title),
           email: blank(email),
           orcid: blank(orcid),
           expertise: blank(expertise),
-          keywords,
+          keywords: nextKeywords,
           status,
         };
         const diff = changed(fields, initial);
@@ -533,8 +538,8 @@ export function ResearcherForm({
         <input list="research-keywords" value={keyword} maxLength={100} disabled={keywords.length >= 10} onChange={e => setKeyword(e.target.value)} onKeyDown={e => { if(e.key === "Enter"){e.preventDefault();addKeyword();} }} />
         <datalist id="research-keywords">{keywordOptions.map(k => <option key={k} value={k} />)}</datalist>
       </label>
-      <button type="button" disabled={!keyword.trim() || keywords.length >= 10} onClick={addKeyword}>{t("panel.addType")}</button>
-      <div>{keywords.map(k => <button type="button" key={k} onClick={() => setKeywords(keywords.filter(v => v !== k))}>{k} ×</button>)}</div>
+      <button type="button" disabled={!keyword.trim() || keywords.length >= 10} onClick={addKeyword}>{t("panel.addKeyword")}</button>
+      <div>{keywords.map(k => <button type="button" key={k} aria-label={t("panel.removeKeyword", {keyword: k})} onClick={() => { setKeywords(keywords.filter(v => v !== k)); onDirty?.(); }}>{k} ×</button>)}</div>
       <Select
         label={t("manage.field.status")}
         value={status}
@@ -577,8 +582,7 @@ export function AnalysisForm({
   const [turnaround, setTurnaround] = useState(
     initial?.turnaround_days ? String(initial.turnaround_days) : "",
   );
-  const initialAvailability = ["unavailable", "archived"].includes(initial?.availability ?? "") ? "unavailable" : "available";
-  const [availability, setAvailability] = useState(initialAvailability);
+  const [availability, setAvailability] = useState(initial?.availability ?? "available");
   const [description, setDescription] = useState(text(initial?.description));
 
   return (
@@ -594,7 +598,7 @@ export function AnalysisForm({
           public_name: blank(publicName),
           description: blank(description),
           turnaround_days: turnaround === "" ? null : Number(turnaround),
-          availability: initial && availability === initialAvailability ? initial.availability : availability,
+          availability,
         };
         const diff = changed(fields, initial);
         if (initial && isEmpty(diff)) {
@@ -646,6 +650,7 @@ export function AnalysisForm({
         onChange={setAvailability}
         placeholder={null}
       >
+        {!["available", "unavailable"].includes(availability) && <option value={availability}>{statusLabel(t, availability)} ({t("panel.legacyStatus")})</option>}
         {options(t, ["available", "unavailable"])}
       </Select>
       <Input
@@ -666,7 +671,7 @@ export type MicroorganismValues = {
   description: string | null;
 };
 
-export function MicroorganismForm({ initial, onSaved, onCancel, catalogs }: FormProps<MicroorganismValues> & { catalogs?: Catalogs }) {
+export function MicroorganismForm({ initial, onSaved, onCancel, catalogs, onOpenExisting }: FormProps<MicroorganismValues> & { catalogs?: Catalogs; onOpenExisting?: (ref: EntityRef) => void }) {
   const t = useT();
   const [scientificName, setScientificName] = useState(text(initial?.scientific_name));
   const [existingOrganism, setExistingOrganism] = useState("");
@@ -701,7 +706,7 @@ export function MicroorganismForm({ initial, onSaved, onCancel, catalogs }: Form
         return message;
       }}
     >
-      {!initial && catalogs && <SearchSelect label={t("search.organism")} value={existingOrganism} onChange={id => {setExistingOrganism(id); if(id) onSaved({kind: "microorganism", id: Number(id)}, "");}} placeholder={t("manage.pick.organism")} options={catalogs.microorganisms.map(o => ({id:o.id,label:o.scientific_name}))} />}
+      {!initial && catalogs && <SearchSelect label={t("search.organism")} value={existingOrganism} onChange={id => {setExistingOrganism(id); if(id) onOpenExisting?.({kind: "microorganism", id: Number(id)});}} placeholder={t("manage.pick.organism")} options={catalogs.microorganisms.map(o => ({id:o.id,label:o.scientific_name}))} />}
       <Input
         label={t("manage.field.scientificName")}
         value={scientificName}
@@ -926,7 +931,7 @@ export function MicroorganismLinks({organismId, linked, catalogs, onLinked}: {
           catalogs.institutions.find(i => i.id === a.institution_id)?.name].filter(Boolean).join(" — "),
       }))}
       optionLabel={t("search.analysis")}
-      optionPlaceholder={t("manage.pick.type")}
+      optionPlaceholder={t("manage.pick.analysis")}
       emptyMessage={t("connect.targetAnalysis.empty")}
       onSubmit={id => api.linkTarget(Number(id), {microorganism_id: organismId}).then(() => t("connect.organism.done"))}
       onChanged={onLinked}

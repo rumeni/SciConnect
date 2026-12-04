@@ -309,6 +309,8 @@ export function DetailPanel({
               catalogs={catalogs}
               onCatalogChanged={onChanged}
               onSaved={created}
+              onDirty={() => { dirty.current = true; }}
+              onOpenExisting={ref => leave.current(() => onOpen(ref))}
               onCancel={stack.length > 1 ? onBack : onClose}
             />
           </>
@@ -328,6 +330,7 @@ export function DetailPanel({
               catalogs={catalogs}
               onCatalogChanged={onChanged}
               onSaved={(_ref, message, unchanged) => edited(message, unchanged)}
+              onDirty={() => { dirty.current = true; }}
               onCancel={() => {
                 dirty.current = false;
                 setEditing(false);
@@ -442,7 +445,7 @@ export function DetailPanel({
                 {content.facts.map((fact) => (
                   <div key={fact.label}>
                     <dt>{fact.label}</dt>
-                    <dd>{fact.label === t("detail.fact.orcid") && /^(?:https:\/\/orcid\.org\/)?\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(fact.value) ? <a href={`https://orcid.org/${fact.value.split("/").pop()}`} target="_blank" rel="noopener noreferrer">{fact.value}</a> : fact.value}</dd>
+                    <dd>{fact.label === t("detail.fact.orcid") && /^(?:(?:https?:\/\/)?orcid\.org\/)?\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(fact.value) ? <a href={`https://orcid.org/${fact.value.split("/").pop()}`} target="_blank" rel="noopener noreferrer">{fact.value}</a> : fact.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -1104,6 +1107,8 @@ type FormCallbacks = {
   onCatalogChanged: () => void;
   onSaved: (ref: EntityRef, message: string, unchanged?: boolean) => void;
   onCancel: () => void;
+  onDirty?: () => void;
+  onOpenExisting?: (ref: EntityRef) => void;
 };
 
 /** The empty form for a new record of one kind. */
@@ -1123,13 +1128,14 @@ function PanelForm({
           institutionId={institutionId}
           catalogs={rest.catalogs}
           onSaved={rest.onSaved}
+          onDirty={rest.onDirty}
           onCancel={rest.onCancel}
         />
       );
     case "analysis":
       return <AnalysisForm institutionId={institutionId} {...rest} />;
     case "microorganism":
-      return <MicroorganismForm catalogs={rest.catalogs} onSaved={rest.onSaved} onCancel={rest.onCancel} />;
+      return <MicroorganismForm catalogs={rest.catalogs} onSaved={rest.onSaved} onCancel={rest.onCancel} onOpenExisting={rest.onOpenExisting} />;
   }
 }
 
@@ -1155,6 +1161,7 @@ function EditForm({ detail, ...rest }: FormCallbacks & { detail: EntityDetail })
           initial={detail.data}
           catalogs={rest.catalogs}
           onSaved={rest.onSaved}
+          onDirty={rest.onDirty}
           onCancel={rest.onCancel}
         />
       );

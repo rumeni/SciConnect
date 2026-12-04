@@ -226,7 +226,10 @@ def geocode(
 
 @router.get("/catalog/instrument-catalog")
 def list_instrument_catalog(db: DbSession) -> list[dict[str, str | int]]:
-    entries = db.scalars(select(InstrumentCatalogEntry))
+    entries = db.scalars(select(InstrumentCatalogEntry).order_by(
+        InstrumentCatalogEntry.manufacturer, InstrumentCatalogEntry.instrument_type_id,
+        InstrumentCatalogEntry.model,
+    ))
     return [
         {"manufacturer": row.manufacturer, "instrument_type_id": row.instrument_type_id,
          "model": row.model}
