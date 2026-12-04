@@ -108,7 +108,8 @@ def test_feedback_migration_preserves_existing_records(scratch_url: URL) -> None
             """)).scalar_one()
             db.execute(text("""
                 INSERT INTO researchers (institution_id, full_name, status, orcid)
-                VALUES (:id, 'Existing researcher', 'active', 'https://orcid.org/0000-0002-1825-0097')
+                VALUES (:id, 'Existing researcher', 'active',
+                        'https://orcid.org/0000-0002-1825-0097')
             """), {"id": institution})
             db.execute(text("""
                 INSERT INTO institution_instruments
