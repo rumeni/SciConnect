@@ -56,6 +56,7 @@ class ResearcherMatch(BaseModel):
     email: str | None
     orcid: str | None
     expertise: str | None
+    keywords: list[str] = Field(default_factory=list)
     status: str
     role: str | None = None
 
@@ -173,6 +174,7 @@ class ResearcherItem(ORMModel):
     email: str | None
     orcid: str | None
     expertise: str | None
+    keywords: list[str] = Field(default_factory=list)
     status: str
 
 
@@ -256,6 +258,15 @@ class ResearcherCreate(BaseModel):
     email: str | None = Field(default=None, max_length=320)
     orcid: str | None = Field(default=None, max_length=40)
     expertise: str | None = None
+    keywords: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("keywords")
+    @classmethod
+    def validate_keywords(cls, values: list[str]) -> list[str]:
+        cleaned = [v.strip() for v in values]
+        if any(not v or len(v) > 100 for v in cleaned) or len({v.casefold() for v in cleaned}) != len(cleaned):
+            raise ValueError("Keywords must be unique, nonempty and at most 100 characters")
+        return cleaned
     status: Literal["active", "inactive", "archived"] = "active"
 
     _tidy_text = field_validator("*", mode="before")(_blank_to_none)
@@ -351,6 +362,15 @@ class ResearcherUpdate(_PartialUpdate):
     email: str | None = Field(default=None, max_length=320)
     orcid: str | None = Field(default=None, max_length=40)
     expertise: str | None = None
+    keywords: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("keywords")
+    @classmethod
+    def validate_keywords(cls, values: list[str]) -> list[str]:
+        cleaned = [v.strip() for v in values]
+        if any(not v or len(v) > 100 for v in cleaned) or len({v.casefold() for v in cleaned}) != len(cleaned):
+            raise ValueError("Keywords must be unique, nonempty and at most 100 characters")
+        return cleaned
     status: Literal["active", "inactive", "archived"] | None = None
 
 
@@ -480,6 +500,7 @@ class ResearcherDetailView(BaseModel):
     email: str | None
     orcid: str | None
     expertise: str | None
+    keywords: list[str] = Field(default_factory=list)
     status: str
     institution: InstitutionRef
     analyses: list[AnalysisRef]

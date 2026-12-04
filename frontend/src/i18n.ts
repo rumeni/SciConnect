@@ -378,6 +378,7 @@ const en = {
   "manage.field.titlePlaceholder": "Research Associate",
   "manage.field.email": "Email",
   "manage.field.orcid": "ORCID",
+  "manage.field.keywords": "Keywords",
   "manage.field.expertise": "Expertise",
   "manage.field.instrumentType": "Instrument type",
   "manage.field.analysisType": "Analysis type",

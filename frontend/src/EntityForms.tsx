@@ -47,7 +47,7 @@ function changed<T extends Record<string, unknown>>(fields: T, initial?: object)
   // Stored text is compared as the form would send it, so a stray space kept
   // in an old record does not count as a change.
   const stored = (value: unknown) =>
-    typeof value === "string" ? value.trim() || null : (value ?? null);
+    Array.isArray(value) ? JSON.stringify(value) : typeof value === "string" ? value.trim() || null : (value ?? null);
   return Object.fromEntries(
     Object.entries(fields).filter(([key, value]) => stored(before[key]) !== stored(value)),
   ) as Partial<T>;
@@ -413,7 +413,9 @@ export function InstrumentForm({
         value={manufacturer}
         onChange={setManufacturer}
       />
+      <label><span>{t("manage.field.manufacturer")}</span><select value={manufacturer} onChange={e => setManufacturer(e.target.value)}><option value="">{t("manage.field.optional")}</option>{[...new Set([manufacturer, ...catalogs.institutionInstruments.map(i => i.manufacturer ?? "")])].filter(Boolean).map(v => <option key={v}>{v}</option>)}</select></label>
       <Input label={t("manage.field.model")} value={model} onChange={setModel} />
+      <label><span>{t("manage.field.model")}</span><select value={model} onChange={e => setModel(e.target.value)}><option value="">{t("manage.field.optional")}</option>{[...new Set([model, ...catalogs.institutionInstruments.filter(i => i.manufacturer === manufacturer && String(i.instrument_type_id) === typeId).map(i => i.model ?? "")])].filter(Boolean).map(v => <option key={v}>{v}</option>)}</select></label>
       <Select
         label={t("manage.field.status")}
         value={status}
@@ -436,6 +438,7 @@ export type ResearcherValues = {
   email: string | null;
   orcid: string | null;
   expertise: string | null;
+  keywords?: string[];
   status: string;
 };
 
@@ -453,6 +456,15 @@ export function ResearcherForm({
   const [email, setEmail] = useState(text(initial?.email));
   const [orcid, setOrcid] = useState(text(initial?.orcid));
   const [expertise, setExpertise] = useState(text(initial?.expertise));
+  const [keywords, setKeywords] = useState<string[]>(initial?.keywords ?? []);
+  const [keyword, setKeyword] = useState("");
+  const keywordOptions = [...new Set(catalogs.researchers.flatMap(r => r.keywords ?? []))];
+  const addKeyword = () => {
+    const value = keyword.trim();
+    if (value && keywords.length < 10 && !keywords.some(k => k.toLowerCase() === value.toLowerCase())) {
+      setKeywords([...keywords, value]); setKeyword("");
+    }
+  };
   const [status, setStatus] = useState(initial?.status ?? "active");
 
   return (
@@ -469,6 +481,7 @@ export function ResearcherForm({
           email: blank(email),
           orcid: blank(orcid),
           expertise: blank(expertise),
+          keywords,
           status,
         };
         const diff = changed(fields, initial);
@@ -513,6 +526,12 @@ export function ResearcherForm({
         placeholder="0000-0002-…"
       />
       <Input label={t("manage.field.expertise")} value={expertise} onChange={setExpertise} />
+      <label><span>{t("manage.field.keywords")} ({keywords.length}/10)</span>
+        <input list="research-keywords" value={keyword} maxLength={100} disabled={keywords.length >= 10} onChange={e => setKeyword(e.target.value)} onKeyDown={e => { if(e.key === "Enter"){e.preventDefault();addKeyword();} }} />
+        <datalist id="research-keywords">{keywordOptions.map(k => <option key={k} value={k} />)}</datalist>
+      </label>
+      <button type="button" disabled={!keyword.trim() || keywords.length >= 10} onClick={addKeyword}>{t("panel.addType")}</button>
+      <div>{keywords.map(k => <button type="button" key={k} onClick={() => setKeywords(keywords.filter(v => v !== k))}>{k} ×</button>)}</div>
       <Select
         label={t("manage.field.status")}
         value={status}
@@ -555,7 +574,7 @@ export function AnalysisForm({
   const [turnaround, setTurnaround] = useState(
     initial?.turnaround_days ? String(initial.turnaround_days) : "",
   );
-  const [availability, setAvailability] = useState(initial?.availability ?? "available");
+  const [availability, setAvailability] = useState(initial?.availability === "archived" || initial?.availability === "unavailable" ? "unavailable" : "available");
   const [description, setDescription] = useState(text(initial?.description));
 
   return (
@@ -622,7 +641,7 @@ export function AnalysisForm({
         onChange={setAvailability}
         placeholder={null}
       >
-        {options(t, ["available", "limited", "unavailable", "archived"])}
+        {options(t, ["available", "unavailable"])}
       </Select>
       <Input
         label={t("manage.field.description")}

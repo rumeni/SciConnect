@@ -94,6 +94,7 @@ def _researcher_match(researcher: Researcher, role: str | None = None) -> Resear
         email=researcher.email,
         orcid=researcher.orcid,
         expertise=researcher.expertise,
+        keywords=researcher.keywords,
         status=researcher.status,
         role=role,
     )
