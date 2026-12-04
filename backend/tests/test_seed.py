@@ -193,3 +193,24 @@ def test_cleanup_cli_preview_then_confirm(db, monkeypatch, capsys):
     seed_module.main(["--demo-only", "--include-reference-data", "--backup-verified"])
     db.expire_all()
     assert is_empty(db)
+
+
+def test_demo_researchers_have_no_fabricated_orcids(db: Session):
+    seed_catalog(db)
+    assert all(row.orcid is None for row in db.scalars(select(Researcher)))
+    assert cleanup_demo(db, include_reference_data=True)["counts"]["institutions"] == len(
+        INSTITUTIONS
+    )
+
+
+def test_cleanup_still_recognizes_old_demo_orcids(db: Session):
+    seed_catalog(db)
+    serial = 0
+    for spec in INSTITUTIONS:
+        institution = db.scalar(select(Institution).where(Institution.slug == spec["slug"]))
+        for _, name, *_ in spec["researchers"]:
+            serial += 1
+            person = next(r for r in institution.researchers if r.full_name == name)
+            person.orcid = f"0000-0002-{serial:04d}-0000"
+    db.flush()
+    assert cleanup_demo(db)["counts"]["institutions"] == len(INSTITUTIONS)

@@ -852,7 +852,6 @@ def seed_catalog(db: Session) -> str:
     )
     db.flush()
 
-    orcid_serial = 0
     counts = {"institutions": 0, "instruments": 0, "researchers": 0, "offerings": 0}
 
     for spec in INSTITUTIONS:
@@ -890,13 +889,13 @@ def seed_catalog(db: Session) -> str:
 
         people: dict[str, Researcher] = {}
         for key, full_name, title, expertise in spec["researchers"]:
-            orcid_serial += 1
             person = Researcher(
                 institution_id=institution.id,
                 full_name=full_name,
                 title=title,
                 email=_contact(full_name),
-                orcid=f"0000-0002-{orcid_serial:04d}-0000",
+                # Demo profiles must never impersonate a real ORCID account.
+                orcid=None,
                 expertise=expertise,
                 status="active",
             )
@@ -975,7 +974,7 @@ def _unchanged_demo(institution: Institution, spec: dict, orcids: dict) -> bool:
                    if (p.full_name, p.title, p.expertise, p.email)
                    == (name, title, expertise, _contact(name))
                    and p.status == "active" and not p.keywords
-                   and p.orcid == orcids[(spec["slug"], key)]), None)
+                   and p.orcid in (None, orcids[(spec["slug"], key)])), None)
         for key, name, title, expertise in spec["researchers"]
     }
     if (

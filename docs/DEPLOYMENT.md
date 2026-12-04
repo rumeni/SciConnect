@@ -262,3 +262,9 @@ Za mešovitu bazu ostaje bezbedniji podrazumevani režim koji čuva deljene tipo
 mikroorganizme i predloge koji nisu prepoznati kao nekorišćeni demo unosi.
 Tokom stvarnog brisanja PostgreSQL zaključava tabele za upis i ponovo proverava
 izveštaj. Potvrda backupa je odgovornost operatera; komanda sama ne testira restore.
+
+Demo istraživači više nemaju izmišljene ORCID identifikatore. Čišćenje i dalje
+prepoznaje stare demo identifikatore. Migracija 09 normalizuje i www ORCID URL-ove,
+uključujući baze na kojima je već primenjena migracija 07 ili 08. Ako pronađe
+identične ORCID identitete, migracija se zaustavlja bez spajanja zapisa; operater
+mora da proveri prijavljene ID-jeve pre ponovnog pokretanja.

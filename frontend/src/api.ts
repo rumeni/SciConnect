@@ -89,7 +89,13 @@ async function readError(response: Response): Promise<string> {
     if (typeof detail === "string") return detail;
     if (Array.isArray(detail)) {
       return detail
-        .map((item) => `${(item.loc ?? []).slice(1).join(".")}: ${item.msg}`)
+        .map((item) => {
+          if (response.status === 422 && item.loc?.at(-1) === "orcid") {
+            if (String(item.msg).includes("Invalid ORCID checksum")) return say("api.orcidChecksum");
+            return say("api.orcidFormat");
+          }
+          return `${(item.loc ?? []).slice(1).join(".")}: ${item.msg}`;
+        })
         .join("; ");
     }
   } catch {

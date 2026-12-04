@@ -160,3 +160,49 @@ def test_identity_migration_refuses_existing_duplicates_without_deleting(scratch
             assert _current(engine) == "20261204_07"
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("start", ["20261202_06", "20261204_08"])
+def test_www_orcid_normalized_on_fresh_and_previously_migrated_db(scratch_url: URL, start):
+    upgrade(scratch_url, start)
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as db:
+            institution = db.execute(text("""
+                INSERT INTO institutions (name, slug, city, country, status)
+                VALUES ('Existing', 'existing', 'Nis', 'Serbia', 'active') RETURNING id
+            """)).scalar_one()
+            db.execute(text("""
+                INSERT INTO researchers (institution_id, full_name, status, orcid)
+                VALUES (:id, 'Existing', 'active', 'http://www.orcid.org/0000-0002-1825-0097')
+            """), {"id": institution})
+        upgrade(scratch_url)
+        with engine.connect() as db:
+            assert db.execute(text("SELECT orcid FROM researchers")).scalar_one() == (
+                "0000-0002-1825-0097"
+            )
+    finally:
+        engine.dispose()
+
+
+def test_www_orcid_conflict_aborts_migration_without_merging(scratch_url: URL):
+    upgrade(scratch_url, "20261204_08")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as db:
+            institution = db.execute(text("""
+                INSERT INTO institutions (name, slug, city, country, status)
+                VALUES ('Existing', 'existing', 'Nis', 'Serbia', 'active') RETURNING id
+            """)).scalar_one()
+            for value in ("0000-0002-1825-0097", "http://www.orcid.org/0000-0002-1825-0097"):
+                db.execute(text("""
+                    INSERT INTO researchers (institution_id, full_name, status, orcid)
+                    VALUES (:id, 'Existing', 'active', :value)
+                """), {"id": institution, "value": value})
+        with pytest.raises(RuntimeError, match="Duplicate ORCID identities"):
+            upgrade(scratch_url)
+        with engine.connect() as db:
+            assert db.execute(text("SELECT count(*) FROM researchers")).scalar_one() == 2
+            assert _current(engine) == "20261204_08"
+    finally:
+        engine.dispose()
