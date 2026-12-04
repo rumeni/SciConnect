@@ -834,7 +834,7 @@ const fact = (label: string, value: string | number | null | undefined, href?: s
   value === null || value === undefined || value === "" ? [] : [{ label, value: String(value), href }];
 
 const orcidHref = (value: string | null) => {
-  const id = value?.trim().match(/^(?:(?:https?:\/\/)?orcid\.org\/)?(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\/?$/i)?.[1];
+  const id = value?.trim().match(/^(?:(?:https?:\/\/)?(?:www\.)?orcid\.org\/)?(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\/?$/i)?.[1];
   return id ? "https://orcid.org/" + id.toUpperCase() : undefined;
 };
 

@@ -248,13 +248,17 @@ proveriti APP_SEED_ON_STARTUP=false i pokrenuti
 ustanove za brisanje i izmenjene demo ustanove koje se čuvaju. Nakon provere
 pokrenuti `python -m app.seed --demo-only --backup-verified` i ukucati prikazani
 identifikator baze. Brišu se samo prepoznate neizmenjene demo ustanove i njihovi
-pripadajući zapisi. Deljeni tipovi, mikroorganizmi i katalozi se namerno čuvaju
-jer stari seed nema pouzdano poreklo zapisa. Izmenjene demo ustanove pregledati
+pripadajući zapisi. Deljeni tipovi i mikroorganizmi se namerno čuvaju jer stari seed nema pouzdano
+poreklo zapisa. Predlozi proizvođača/modela koji odgovaraju demo instrumentima
+brišu se samo ako ih nijedan preostali instrument ne koristi; ostali predlozi ostaju. Izmenjene demo ustanove pregledati
 ručno. Ne koristiti --reset na produkciji.
 
 Za potpuno prazan katalog, samo ako je baza i dalje identična originalnom demo
 seed-u, dodati `--include-reference-data` i pri dry-run i pri izvršavanju.
+Ovaj režim mora biti prvi korak: nakon selektivnog brisanja više nije moguće
+potvrditi kompletan originalni demo snapshot.
 Komanda odbija brisanje ako postoji bilo kakav dodatni ili izmenjeni zapis.
-Za mešovitu bazu ostaje bezbedniji podrazumevani režim koji čuva deljene kataloge.
+Za mešovitu bazu ostaje bezbedniji podrazumevani režim koji čuva deljene tipove,
+mikroorganizme i predloge koji nisu prepoznati kao nekorišćeni demo unosi.
 Tokom stvarnog brisanja PostgreSQL zaključava tabele za upis i ponovo proverava
 izveštaj. Potvrda backupa je odgovornost operatera; komanda sama ne testira restore.

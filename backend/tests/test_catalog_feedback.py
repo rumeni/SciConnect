@@ -1,4 +1,8 @@
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.modules.catalog.models import Researcher
 
 
 def create(client, path, payload):
@@ -102,3 +106,42 @@ def test_unused_catalog_typo_can_be_removed(client: TestClient):
                  json={"manufacturer": "Correct"})
     assert client.delete(url, params=params).json() == {"removed": 1}
     assert all(row["manufacturer"] != "Typo" for row in client.get(url).json())
+
+
+@pytest.mark.parametrize("invalid", [
+    "orcid:0000-0002-1825-0097", "not an orcid", "0000-0002-1825-0098",
+    "https://example.org/0000-0002-1825-0097", "００００-0002-1825-0097",
+])
+def test_invalid_orcid_rejected_on_create_and_patch(client: TestClient, invalid: str):
+    institution = create(client, "institutions", {
+        "name": "Research lab", "city": "Belgrade", "country": "Serbia",
+    })
+    payload = {"institution_id": institution["id"], "full_name": "Researcher"}
+    assert client.post("/api/v1/catalog/researchers", json={
+        **payload, "orcid": invalid,
+    }).status_code == 422
+    researcher = create(client, "researchers", payload)
+    url = f"/api/v1/catalog/researchers/{researcher['id']}"
+    assert client.patch(url, json={"orcid": invalid}).status_code == 422
+    assert client.get(url).json()["orcid"] is None
+
+
+def test_orcid_www_and_checksum_x_and_legacy_patch(client: TestClient, db: Session):
+    institution = create(client, "institutions", {
+        "name": "Research lab", "city": "Belgrade", "country": "Serbia",
+    })
+    payload = {"institution_id": institution["id"], "full_name": "Researcher"}
+    person = create(client, "researchers", {
+        **payload, "orcid": "https://www.orcid.org/0000-0002-1694-233x/",
+    })
+    assert person["orcid"] == "0000-0002-1694-233X"
+    assert client.post("/api/v1/catalog/researchers", json={
+        **payload, "orcid": "0000-0002-1694-233X",
+    }).status_code == 409
+    row = db.get(Researcher, person["id"])
+    row.orcid = "old nonstandard identifier"
+    db.commit()
+    url = f"/api/v1/catalog/researchers/{person['id']}"
+    assert client.patch(url, json={"title": "Dr"}).json()["orcid"] == row.orcid
+    assert client.patch(url, json={"orcid": row.orcid}).status_code == 422
+    assert client.patch(url, json={"orcid": "  "}).json()["orcid"] is None

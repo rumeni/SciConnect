@@ -10,7 +10,7 @@ from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import insert, text
+from sqlalchemy import insert, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
@@ -19,9 +19,11 @@ from app.modules.catalog.models import (
     INSTITUTION_SLUG_MAX_LENGTH,
     Institution,
     InstitutionAnalysisInstrument,
+    InstitutionInstrument,
+    InstrumentCatalogEntry,
     Researcher,
 )
-from app.seed import seed_catalog
+from app.seed import INSTITUTIONS, cleanup_demo, seed_catalog
 
 
 def _create(client: TestClient, path: str, payload: dict) -> dict:
@@ -276,3 +278,36 @@ def test_direct_postgres_write_cannot_duplicate_named_unit(client: TestClient, p
             VALUES (:institution_id, :instrument_type_id, ' bio-rad ', 'cfx96', 'unit 1',
                     'operational')
         """), payload)
+
+
+def test_pg_cleanup_rechecks_preview_and_preserves_real_data(pg_engine, clean_tables):
+    with Session(pg_engine) as db:
+        seed_catalog(db)
+        units = list(db.scalars(select(InstitutionInstrument)))
+        for type_id, manufacturer, model in {
+            (u.instrument_type_id, u.manufacturer or "", u.model or "") for u in units
+            if u.manufacturer or u.model
+        }:
+            db.add(InstrumentCatalogEntry(instrument_type_id=type_id,
+                                          manufacturer=manufacturer, model=model))
+        db.commit()
+        preview = cleanup_demo(db)
+        db.rollback()
+        with Session(pg_engine) as other:
+            row = other.scalar(select(Institution).where(
+                Institution.slug == INSTITUTIONS[0]["slug"]
+            ))
+            row.name = "Modified after preview"
+            other.add(Institution(name="Real", slug="real", city="Nis", country="Serbia"))
+            other.commit()
+        with pytest.raises(ValueError, match="Catalog changed"):
+            cleanup_demo(db, dry_run=False, expected_report=preview)
+        db.rollback()
+        fresh = cleanup_demo(db)
+        db.rollback()
+        cleanup_demo(db, dry_run=False, expected_report=fresh)
+        db.commit()
+        assert set(db.scalars(select(Institution.slug))) == {
+            INSTITUTIONS[0]["slug"], "real",
+        }
+        assert len(list(db.scalars(select(InstrumentCatalogEntry)))) > 0

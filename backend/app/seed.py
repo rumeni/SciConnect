@@ -1044,6 +1044,36 @@ def cleanup_demo(
         "target_links": sum(len(a.target_links) for r in matched for a in r.analyses),
         "researcher_links": sum(len(a.researcher_links) for r in matched for a in r.analyses),
     }
+    # Legacy backfill copied demo instruments into the independent suggestion catalog.
+    # Keep any suggestion used by a surviving unit, including modified demo institutions.
+    def suggestion_key(kind: str, manufacturer: str | None, model: str | None) -> tuple:
+        return (kind.strip().casefold(), (manufacturer or "").strip().casefold(),
+                (model or "").strip().casefold())
+
+    demo_keys = {
+        suggestion_key(kind, manufacturer, model)
+        for spec in INSTITUTIONS
+        for _, kind, _, manufacturer, model in spec["instruments"]
+        if manufacturer or model
+    }
+    matched_ids = {row.id for row in matched}
+    surviving_keys = {
+        suggestion_key(kind, unit.manufacturer, unit.model)
+        for unit, kind in db.execute(
+            select(InstitutionInstrument, InstrumentType.name)
+            .join(InstrumentType, InstrumentType.id == InstitutionInstrument.instrument_type_id)
+        )
+        if unit.institution_id not in matched_ids
+    }
+    catalog_rows = list(db.execute(
+        select(InstrumentCatalogEntry, InstrumentType.name)
+        .join(InstrumentType, InstrumentType.id == InstrumentCatalogEntry.instrument_type_id)
+    ))
+    obsolete = [
+        entry for entry, kind in catalog_rows
+        if suggestion_key(kind, entry.manufacturer, entry.model) in demo_keys - surviving_keys
+    ]
+    counts["instrument_catalog"] = len(obsolete)
     if include_reference_data:
         expected_entries = {
             (manufacturer or "", kind, model or "")
@@ -1077,10 +1107,12 @@ def cleanup_demo(
                       microorganisms=len(MICROORGANISMS), instrument_catalog=len(actual_entries))
     report = {
         "counts": counts,
+        "catalog_entries": sorted((r.instrument_type_id, r.manufacturer, r.model)
+                                  for r in obsolete),
         "eligible": sorted(row.slug for row in matched),
         "preserved": sorted(row.slug for row in candidates if row not in matched),
         "shared_reference_data": ("remove verified seed snapshot" if include_reference_data
-                                  else "retained (legacy provenance is unknown)"),
+                                  else "shared types and organisms retained; unused demo suggestions removed"),
     }
     if expected_report is not None and report != expected_report:
         raise ValueError("Catalog changed after preview; rerun the dry run before deleting.")
@@ -1090,6 +1122,8 @@ def cleanup_demo(
         else:
             for row in matched:
                 db.delete(row)
+            for entry in obsolete:
+                db.delete(entry)
             db.flush()
     return report
 
@@ -1119,18 +1153,24 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Target database: {target}")
             preview = cleanup_demo(db, include_reference_data=args.include_reference_data)
             print(preview)
+            db.rollback()  # Release preview locks before asking the operator.
             if args.dry_run:
                 return
-            if os.getenv("APP_SEED_ON_STARTUP", "false").lower() == "true":
+            if os.getenv("APP_SEED_ON_STARTUP", "false").strip().lower() in {
+                "true", "1", "yes", "on",
+            }:
                 parser.error("Disable APP_SEED_ON_STARTUP before cleanup.")
             if not args.backup_verified:
                 parser.error("A verified backup and --backup-verified are required.")
             if input(f"Type {target} to confirm: ") != target:
                 parser.error("Confirmation did not match.")
-            db.expire_all()
-            print(cleanup_demo(db, dry_run=False, expected_report=preview,
-                               include_reference_data=args.include_reference_data))
-            db.commit()
+            try:
+                print(cleanup_demo(db, dry_run=False, expected_report=preview,
+                                   include_reference_data=args.include_reference_data))
+                db.commit()
+            except ValueError as error:
+                db.rollback()
+                parser.error(str(error))
         return
     if args.dry_run or args.backup_verified or args.include_reference_data:
         parser.error("Cleanup flags require --demo-only")

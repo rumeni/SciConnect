@@ -18,15 +18,26 @@ def _blank_to_none(value: Any) -> Any:
 
 
 def _canonical_orcid(value: Any) -> Any:
-    if isinstance(value, str):
-        match = re.fullmatch(
-            r"(?:(?:https?://)?orcid\.org/)?(\d{4}-\d{4}-\d{4}-\d{3}[\dXx])/?",
-            value.strip(), re.IGNORECASE,
-        )
-        if match:
-            return match.group(1).upper()
-    return value
-
+    """Validate new writes only; reading or unrelated PATCHes preserve legacy values."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str):
+        raise ValueError("ORCID must be an identifier or ORCID URL")
+    match = re.fullmatch(
+        r"(?:(?:https?://)?(?:www\.)?orcid\.org/)?([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9Xx])/?",
+        value.strip(), re.IGNORECASE,
+    )
+    if not match:
+        raise ValueError("ORCID must be a valid identifier or ORCID URL")
+    identifier = match.group(1).upper()
+    digits = identifier.replace("-", "")
+    total = 0
+    for digit in digits[:-1]:
+        total = (total + int(digit)) * 2
+    check = (12 - total % 11) % 11
+    if digits[-1] != ("X" if check == 10 else str(check)):
+        raise ValueError("Invalid ORCID checksum")
+    return identifier
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
