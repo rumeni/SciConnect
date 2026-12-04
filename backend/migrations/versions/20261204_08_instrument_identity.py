@@ -29,7 +29,8 @@ def upgrade():
     if duplicates:
         raise RuntimeError(
             "Duplicate instrument identities exist; give each physical unit a unique "
-            "display name before migrating. No inventory was deleted."
+            "display name before migrating. No inventory was deleted. "
+            f"Conflicting identity groups: {duplicates[:20]!r}"
         )
     op.add_column(TABLE, sa.Column(
         "identity_manufacturer", sa.String(160),

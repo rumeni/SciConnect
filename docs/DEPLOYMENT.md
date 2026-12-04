@@ -251,3 +251,10 @@ identifikator baze. Brišu se samo prepoznate neizmenjene demo ustanove i njihov
 pripadajući zapisi. Deljeni tipovi, mikroorganizmi i katalozi se namerno čuvaju
 jer stari seed nema pouzdano poreklo zapisa. Izmenjene demo ustanove pregledati
 ručno. Ne koristiti --reset na produkciji.
+
+Za potpuno prazan katalog, samo ako je baza i dalje identična originalnom demo
+seed-u, dodati `--include-reference-data` i pri dry-run i pri izvršavanju.
+Komanda odbija brisanje ako postoji bilo kakav dodatni ili izmenjeni zapis.
+Za mešovitu bazu ostaje bezbedniji podrazumevani režim koji čuva deljene kataloge.
+Tokom stvarnog brisanja PostgreSQL zaključava tabele za upis i ponovo proverava
+izveštaj. Potvrda backupa je odgovornost operatera; komanda sama ne testira restore.

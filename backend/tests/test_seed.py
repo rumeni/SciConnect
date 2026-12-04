@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -101,3 +102,20 @@ def test_selective_cleanup_preserves_real_and_modified_records(db: Session) -> N
     assert _count(db, Institution) == 2
     assert db.scalar(select(Institution).where(Institution.slug == "real-lab")) is not None
     assert _count(db, InstrumentType) > 0
+
+
+def test_exact_demo_snapshot_can_be_fully_cleared(db: Session) -> None:
+    seed_catalog(db)
+    preview = cleanup_demo(db, include_reference_data=True)
+    assert preview["counts"]["institutions"] == len(INSTITUTIONS)
+    cleanup_demo(db, dry_run=False, include_reference_data=True, expected_report=preview)
+    assert is_empty(db)
+
+
+def test_full_cleanup_refuses_mixed_catalog(db: Session) -> None:
+    seed_catalog(db)
+    db.add(Institution(name="Real lab", slug="real-lab", city="Nis", country="Serbia"))
+    db.flush()
+    with pytest.raises(ValueError, match="differs"):
+        cleanup_demo(db, dry_run=False, include_reference_data=True)
+    assert _count(db, Institution) == len(INSTITUTIONS) + 1

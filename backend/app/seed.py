@@ -21,7 +21,7 @@ from __future__ import annotations
 import argparse
 import os
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
@@ -1012,8 +1012,20 @@ def _unchanged_demo(institution: Institution, spec: dict, orcids: dict) -> bool:
     return True
 
 
-def cleanup_demo(db: Session, *, dry_run: bool = True) -> dict:
-    """Remove unchanged seed institutions, preserving shared reference records."""
+def cleanup_demo(
+    db: Session, *, dry_run: bool = True, include_reference_data: bool = False,
+    expected_report: dict | None = None,
+) -> dict:
+    """Remove unchanged demo rows; full reference cleanup requires an exact seed snapshot."""
+    if not dry_run and db.get_bind().dialect.name == "postgresql":
+        # Freeze writes during verification and deletion, never while prompting.
+        db.execute(text("LOCK TABLE " + ", ".join(sorted(
+            model.__tablename__ for model in (Institution, InstitutionInstrument,
+                InstitutionAnalysis, Researcher, InstrumentType, AnalysisType, Microorganism,
+                InstrumentCatalogEntry, InstitutionAnalysisTarget, InstitutionAnalysisInstrument,
+                InstitutionAnalysisResearcher)
+        )) + " IN SHARE ROW EXCLUSIVE MODE"))
+        db.expire_all()
     specs = {spec["slug"]: spec for spec in INSTITUTIONS}
     candidates = list(db.scalars(select(Institution).where(Institution.slug.in_(specs))))
     orcids = {}
@@ -1032,16 +1044,52 @@ def cleanup_demo(db: Session, *, dry_run: bool = True) -> dict:
         "target_links": sum(len(a.target_links) for r in matched for a in r.analyses),
         "researcher_links": sum(len(a.researcher_links) for r in matched for a in r.analyses),
     }
+    if include_reference_data:
+        expected_entries = {
+            (manufacturer or "", kind, model or "")
+            for spec in INSTITUTIONS
+            for _, kind, _, manufacturer, model in spec["instruments"]
+            if manufacturer or model
+        }
+        actual_entries = {
+            (entry.manufacturer, kind, entry.model)
+            for entry, kind in db.execute(
+                select(InstrumentCatalogEntry, InstrumentType.name)
+                .join(InstrumentType, InstrumentType.id == InstrumentCatalogEntry.instrument_type_id)
+            )
+        }
+        all_institutions = list(db.scalars(select(Institution.id)))
+        if (
+            len(matched) != len(INSTITUTIONS)
+            or len(all_institutions) != len(matched)
+            or {(r.name, r.description) for r in db.scalars(select(InstrumentType))}
+                != set(INSTRUMENT_TYPES)
+            or {(r.name, r.description) for r in db.scalars(select(AnalysisType))}
+                != set(ANALYSIS_TYPES)
+            or {(r.scientific_name, r.common_name, r.description)
+                for r in db.scalars(select(Microorganism))}
+                != {(name, common, None) for name, common in MICROORGANISMS}
+            or not actual_entries.issubset(expected_entries)
+        ):
+            raise ValueError("Full demo cleanup refused: catalog differs from the seed snapshot.")
+        counts.update(instrument_types=len(INSTRUMENT_TYPES), analysis_types=len(ANALYSIS_TYPES),
+                      microorganisms=len(MICROORGANISMS), instrument_catalog=len(actual_entries))
     report = {
         "counts": counts,
         "eligible": sorted(row.slug for row in matched),
         "preserved": sorted(row.slug for row in candidates if row not in matched),
-        "shared_reference_data": "retained (legacy provenance is unknown)",
+        "shared_reference_data": ("remove verified seed snapshot" if include_reference_data
+                                  else "retained (legacy provenance is unknown)"),
     }
+    if expected_report is not None and report != expected_report:
+        raise ValueError("Catalog changed after preview; rerun the dry run before deleting.")
     if not dry_run:
-        for row in matched:
-            db.delete(row)
-        db.flush()
+        if include_reference_data:
+            reset_catalog(db)
+        else:
+            for row in matched:
+                db.delete(row)
+            db.flush()
     return report
 
 
@@ -1055,6 +1103,10 @@ def main(argv: list[str] | None = None) -> None:
         "--demo-only", action="store_true", help="Remove unchanged seed institutions."
     )
     parser.add_argument("--dry-run", action="store_true", help="Preview cleanup without writes.")
+    parser.add_argument(
+        "--include-reference-data", action="store_true",
+        help="Clear reference records only if the entire catalog matches the demo snapshot.",
+    )
     parser.add_argument("--backup-verified", action="store_true", help="Confirm a verified backup.")
     args = parser.parse_args(argv)
     if args.demo_only:
@@ -1064,7 +1116,8 @@ def main(argv: list[str] | None = None) -> None:
             url = db.get_bind().url
             target = f"{url.host or 'local'}/{url.database or 'memory'}"
             print(f"Target database: {target}")
-            print(cleanup_demo(db))
+            preview = cleanup_demo(db, include_reference_data=args.include_reference_data)
+            print(preview)
             if args.dry_run:
                 return
             if os.getenv("APP_SEED_ON_STARTUP", "false").lower() == "true":
@@ -1074,10 +1127,11 @@ def main(argv: list[str] | None = None) -> None:
             if input(f"Type {target} to confirm: ") != target:
                 parser.error("Confirmation did not match.")
             db.expire_all()
-            print(cleanup_demo(db, dry_run=False))
+            print(cleanup_demo(db, dry_run=False, expected_report=preview,
+                               include_reference_data=args.include_reference_data))
             db.commit()
         return
-    if args.dry_run or args.backup_verified:
+    if args.dry_run or args.backup_verified or args.include_reference_data:
         parser.error("Cleanup flags require --demo-only")
     print(seed(reset=args.reset))
 

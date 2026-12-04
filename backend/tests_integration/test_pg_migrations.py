@@ -128,3 +128,31 @@ def test_feedback_migration_preserves_existing_records(scratch_url: URL) -> None
             assert count == 1
     finally:
         engine.dispose()
+
+
+def test_identity_migration_refuses_existing_duplicates_without_deleting(scratch_url: URL):
+    upgrade(scratch_url, "20261204_07")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as db:
+            institution = db.execute(text("""
+                INSERT INTO institutions (name, slug, city, country, status)
+                VALUES ('Existing', 'existing', 'Nis', 'Serbia', 'active') RETURNING id
+            """)).scalar_one()
+            kind = db.execute(text("""
+                INSERT INTO instrument_types (name) VALUES ('PCR') RETURNING id
+            """)).scalar_one()
+            for manufacturer in ("Bio-Rad", " bio-rad "):
+                db.execute(text("""
+                    INSERT INTO institution_instruments
+                        (institution_id, instrument_type_id, manufacturer, model, status)
+                    VALUES (:id, :kind, :manufacturer, 'CFX96', 'operational')
+                """), {"id": institution, "kind": kind, "manufacturer": manufacturer})
+        with pytest.raises(RuntimeError, match="Duplicate instrument identities"):
+            upgrade(scratch_url)
+        with engine.connect() as db:
+            count = db.execute(text("SELECT count(*) FROM institution_instruments")).scalar_one()
+            assert count == 2
+            assert _current(engine) == "20261204_07"
+    finally:
+        engine.dispose()
