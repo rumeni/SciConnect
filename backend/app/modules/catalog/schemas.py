@@ -1,3 +1,4 @@
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -15,6 +16,28 @@ def _blank_to_none(value: Any) -> Any:
         return None
     return value.strip() if isinstance(value, str) else value
 
+
+def _canonical_orcid(value: Any) -> Any:
+    """Validate new writes only; reading or unrelated PATCHes preserve legacy values."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str):
+        raise ValueError("ORCID must be an identifier or ORCID URL")
+    match = re.fullmatch(
+        r"(?:(?:https?://)?(?:www\.)?orcid\.org/)?([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9Xx])/?",
+        value.strip(), re.IGNORECASE,
+    )
+    if not match:
+        raise ValueError("ORCID must be a valid identifier or ORCID URL")
+    identifier = match.group(1).upper()
+    digits = identifier.replace("-", "")
+    total = 0
+    for digit in digits[:-1]:
+        total = (total + int(digit)) * 2
+    check = (12 - total % 11) % 11
+    if digits[-1] != ("X" if check == 10 else str(check)):
+        raise ValueError("Invalid ORCID checksum")
+    return identifier
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -56,6 +79,7 @@ class ResearcherMatch(BaseModel):
     email: str | None
     orcid: str | None
     expertise: str | None
+    keywords: list[str] = Field(default_factory=list)
     status: str
     role: str | None = None
 
@@ -153,6 +177,12 @@ class FilterOptions(BaseModel):
     cities: list[str] = []
 
 
+class InstrumentCatalogItem(ORMModel):
+    manufacturer: str
+    instrument_type_id: int
+    model: str
+
+
 class CatalogItem(ORMModel):
     id: int
     name: str
@@ -173,6 +203,7 @@ class ResearcherItem(ORMModel):
     email: str | None
     orcid: str | None
     expertise: str | None
+    keywords: list[str] = Field(default_factory=list)
     status: str
 
 
@@ -256,6 +287,20 @@ class ResearcherCreate(BaseModel):
     email: str | None = Field(default=None, max_length=320)
     orcid: str | None = Field(default=None, max_length=40)
     expertise: str | None = None
+    keywords: list[str] = Field(default_factory=list, max_length=10)
+
+    _normalize_orcid = field_validator("orcid", mode="before")(_canonical_orcid)
+
+    @field_validator("keywords")
+    @classmethod
+    def validate_keywords(cls, values: list[str]) -> list[str]:
+        cleaned = [v.strip() for v in values]
+        if (
+            any(not v or len(v) > 100 for v in cleaned)
+            or len({v.casefold() for v in cleaned}) != len(cleaned)
+        ):
+            raise ValueError("Keywords must be unique, nonempty and at most 100 characters")
+        return cleaned
     status: Literal["active", "inactive", "archived"] = "active"
 
     _tidy_text = field_validator("*", mode="before")(_blank_to_none)
@@ -344,13 +389,27 @@ class MicroorganismUpdate(_PartialUpdate):
 
 
 class ResearcherUpdate(_PartialUpdate):
-    _required = ("full_name", "status")
+    _required = ("full_name", "status", "keywords")
 
     full_name: str | None = Field(default=None, min_length=1, max_length=200)
     title: str | None = Field(default=None, max_length=160)
     email: str | None = Field(default=None, max_length=320)
     orcid: str | None = Field(default=None, max_length=40)
     expertise: str | None = None
+    keywords: list[str] = Field(default_factory=list, max_length=10)
+
+    _normalize_orcid = field_validator("orcid", mode="before")(_canonical_orcid)
+
+    @field_validator("keywords")
+    @classmethod
+    def validate_keywords(cls, values: list[str]) -> list[str]:
+        cleaned = [v.strip() for v in values]
+        if (
+            any(not v or len(v) > 100 for v in cleaned)
+            or len({v.casefold() for v in cleaned}) != len(cleaned)
+        ):
+            raise ValueError("Keywords must be unique, nonempty and at most 100 characters")
+        return cleaned
     status: Literal["active", "inactive", "archived"] | None = None
 
 
@@ -480,6 +539,7 @@ class ResearcherDetailView(BaseModel):
     email: str | None
     orcid: str | None
     expertise: str | None
+    keywords: list[str] = Field(default_factory=list)
     status: str
     institution: InstitutionRef
     analyses: list[AnalysisRef]

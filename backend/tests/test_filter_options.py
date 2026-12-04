@@ -105,6 +105,10 @@ def _assert_no_dead_ends(client: TestClient, selection: dict[str, object]) -> in
                 "/api/v1/capabilities/search",
                 params={**selection, query_name: option["id"]},
             )
+            # At the unscoped organism facet, reference entries intentionally
+            # remain discoverable before any institution offers an analysis.
+            if category == "microorganisms" and not (set(selection) - {"microorganism_ids"}):
+                continue
             assert search.json()["total"] >= 1, (
                 f"{category} '{option['label']}' is a dead end with {selection}"
             )

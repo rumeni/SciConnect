@@ -92,3 +92,117 @@ def test_every_revision_applies_one_step_at_a_time(scratch_url: URL) -> None:
             assert _current(engine) == revision
     finally:
         engine.dispose()
+
+
+def test_feedback_migration_preserves_existing_records(scratch_url: URL) -> None:
+    upgrade(scratch_url, "20261202_06")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as db:
+            institution = db.execute(text("""
+                INSERT INTO institutions (name, slug, city, country, status)
+                VALUES ('Existing', 'existing', 'Nis', 'Serbia', 'active') RETURNING id
+            """)).scalar_one()
+            kind = db.execute(text("""
+                INSERT INTO instrument_types (name) VALUES ('PCR') RETURNING id
+            """)).scalar_one()
+            db.execute(text("""
+                INSERT INTO researchers (institution_id, full_name, status, orcid)
+                VALUES (:id, 'Existing researcher', 'active',
+                        'https://orcid.org/0000-0002-1825-0097')
+            """), {"id": institution})
+            db.execute(text("""
+                INSERT INTO institution_instruments
+                    (institution_id, instrument_type_id, manufacturer, model, status)
+                VALUES (:id, :kind, 'Bio-Rad', 'CFX96', 'operational')
+            """), {"id": institution, "kind": kind})
+        upgrade(scratch_url)
+        with engine.connect() as db:
+            assert db.execute(text("SELECT keywords FROM researchers")).scalar_one() == []
+            assert db.execute(text("SELECT orcid FROM researchers")).scalar_one() == (
+                "0000-0002-1825-0097"
+            )
+            assert db.execute(text("SELECT manufacturer, model FROM instrument_catalog_entries"
+                                   )).one() == ("Bio-Rad", "CFX96")
+            assert db.execute(text("SELECT count(*) FROM institutions")).scalar_one() == 1
+        downgrade(scratch_url, "20261202_06")
+        with engine.connect() as db:
+            assert db.execute(text("SELECT count(*) FROM researchers")).scalar_one() == 1
+            count = db.execute(text("SELECT count(*) FROM institution_instruments")).scalar_one()
+            assert count == 1
+    finally:
+        engine.dispose()
+
+
+def test_identity_migration_refuses_existing_duplicates_without_deleting(scratch_url: URL):
+    upgrade(scratch_url, "20261204_07")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as db:
+            institution = db.execute(text("""
+                INSERT INTO institutions (name, slug, city, country, status)
+                VALUES ('Existing', 'existing', 'Nis', 'Serbia', 'active') RETURNING id
+            """)).scalar_one()
+            kind = db.execute(text("""
+                INSERT INTO instrument_types (name) VALUES ('PCR') RETURNING id
+            """)).scalar_one()
+            for manufacturer in ("Bio-Rad", " bio-rad "):
+                db.execute(text("""
+                    INSERT INTO institution_instruments
+                        (institution_id, instrument_type_id, manufacturer, model, status)
+                    VALUES (:id, :kind, :manufacturer, 'CFX96', 'operational')
+                """), {"id": institution, "kind": kind, "manufacturer": manufacturer})
+        with pytest.raises(RuntimeError, match="Duplicate instrument identities"):
+            upgrade(scratch_url)
+        with engine.connect() as db:
+            count = db.execute(text("SELECT count(*) FROM institution_instruments")).scalar_one()
+            assert count == 2
+            assert _current(engine) == "20261204_07"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("start", ["20261202_06", "20261204_08"])
+def test_www_orcid_normalized_on_fresh_and_previously_migrated_db(scratch_url: URL, start):
+    upgrade(scratch_url, start)
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as db:
+            institution = db.execute(text("""
+                INSERT INTO institutions (name, slug, city, country, status)
+                VALUES ('Existing', 'existing', 'Nis', 'Serbia', 'active') RETURNING id
+            """)).scalar_one()
+            db.execute(text("""
+                INSERT INTO researchers (institution_id, full_name, status, orcid)
+                VALUES (:id, 'Existing', 'active', 'http://www.orcid.org/0000-0002-1825-0097')
+            """), {"id": institution})
+        upgrade(scratch_url)
+        with engine.connect() as db:
+            assert db.execute(text("SELECT orcid FROM researchers")).scalar_one() == (
+                "0000-0002-1825-0097"
+            )
+    finally:
+        engine.dispose()
+
+
+def test_www_orcid_conflict_aborts_migration_without_merging(scratch_url: URL):
+    upgrade(scratch_url, "20261204_08")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as db:
+            institution = db.execute(text("""
+                INSERT INTO institutions (name, slug, city, country, status)
+                VALUES ('Existing', 'existing', 'Nis', 'Serbia', 'active') RETURNING id
+            """)).scalar_one()
+            for value in ("0000-0002-1825-0097", "http://www.orcid.org/0000-0002-1825-0097"):
+                db.execute(text("""
+                    INSERT INTO researchers (institution_id, full_name, status, orcid)
+                    VALUES (:id, 'Existing', 'active', :value)
+                """), {"id": institution, "value": value})
+        with pytest.raises(RuntimeError, match="Duplicate ORCID identities"):
+            upgrade(scratch_url)
+        with engine.connect() as db:
+            assert db.execute(text("SELECT count(*) FROM researchers")).scalar_one() == 2
+            assert _current(engine) == "20261204_08"
+    finally:
+        engine.dispose()

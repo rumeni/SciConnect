@@ -5,7 +5,7 @@
  * it creates a new one. `onSaved` receives the record that now exists, so the
  * panel can move on to it and to what it needs next.
  */
-import { KeyboardEvent, useState } from "react";
+import { KeyboardEvent, useId, useState } from "react";
 import { api } from "./api";
 import { institutionOptionLabel } from "./adminCatalog";
 import { SearchSelect } from "./choices";
@@ -16,6 +16,8 @@ import type { Catalogs, CatalogItem, EntityRef, InstitutionDetailView } from "./
 
 const blank = (value: string) => (value.trim() === "" ? null : value.trim());
 const text = (value: string | null | undefined) => value ?? "";
+
+const uniqueSuggestions = (values: string[]) => [...new Map(values.map(v => v.trim()).filter(Boolean).map(v => [v.toLowerCase(), v] as const)).values()].sort((a, b) => a.localeCompare(b));
 
 /** A stored status value in the tab's language; unknown values are shown as stored. */
 export function statusLabel(t: Translate, value: string): string {
@@ -47,7 +49,7 @@ function changed<T extends Record<string, unknown>>(fields: T, initial?: object)
   // Stored text is compared as the form would send it, so a stray space kept
   // in an old record does not count as a change.
   const stored = (value: unknown) =>
-    typeof value === "string" ? value.trim() || null : (value ?? null);
+    Array.isArray(value) ? JSON.stringify(value) : typeof value === "string" ? value.trim() || null : (value ?? null);
   return Object.fromEntries(
     Object.entries(fields).filter(([key, value]) => stored(before[key]) !== stored(value)),
   ) as Partial<T>;
@@ -61,6 +63,7 @@ type FormProps<T> = {
   initial?: T;
   onSaved: Saved;
   onCancel: () => void;
+  onDirty?: () => void;
 };
 
 /** Cancel beside the save button. */
@@ -212,6 +215,7 @@ export function InstitutionForm({ initial, onSaved, onCancel }: FormProps<Instit
       >
         {options(t, ["active", "draft", "archived"])}
       </Select>
+      <p className="form-note">{t("panel.institutionStatusHint")}</p>
       {initial && (
         <fieldset className="pin-picker">
           <legend>{t("panel.pin.title")}</legend>
@@ -408,12 +412,15 @@ export function InstrumentForm({
         <p className="form-note">{t("panel.typeChangeNote")}</p>
       )}
       <Input label={t("manage.field.displayName")} value={displayName} onChange={setDisplayName} />
+      <p className="form-note">{t("panel.instrumentNameHint")}</p>
       <Input
         label={t("manage.field.manufacturer")}
         value={manufacturer}
         onChange={setManufacturer}
+        suggestions={uniqueSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.manufacturer ?? ""))}
       />
-      <Input label={t("manage.field.model")} value={model} onChange={setModel} />
+      <Input label={t("manage.field.model")} value={model} onChange={setModel}
+        suggestions={uniqueSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].filter(i => (i.manufacturer ?? "").trim().toLowerCase() === manufacturer.trim().toLowerCase() && String(i.instrument_type_id) === typeId).map(i => i.model ?? ""))} />
       <Select
         label={t("manage.field.status")}
         value={status}
@@ -423,6 +430,7 @@ export function InstrumentForm({
         {options(t, ["operational", "maintenance", "unavailable", "archived"])}
       </Select>
       <Input label={t("panel.field.accessNotes")} value={notes} onChange={setNotes} />
+      <p className="form-note">{t("panel.instrumentAccessHint")}</p>
     </CreateForm>
   );
 }
@@ -436,6 +444,7 @@ export type ResearcherValues = {
   email: string | null;
   orcid: string | null;
   expertise: string | null;
+  keywords?: string[];
   status: string;
 };
 
@@ -445,6 +454,7 @@ export function ResearcherForm({
   catalogs,
   onSaved,
   onCancel,
+  onDirty,
 }: FormProps<ResearcherValues> & { institutionId?: number; catalogs: Catalogs }) {
   const t = useT();
   const [owner, setOwner] = useState("");
@@ -453,6 +463,16 @@ export function ResearcherForm({
   const [email, setEmail] = useState(text(initial?.email));
   const [orcid, setOrcid] = useState(text(initial?.orcid));
   const [expertise, setExpertise] = useState(text(initial?.expertise));
+  const [keywords, setKeywords] = useState<string[]>(initial?.keywords ?? []);
+  const [keyword, setKeyword] = useState("");
+  const keywordListId = useId();
+  const keywordOptions = [...new Map([...(catalogs.researcherKeywords ?? []), ...catalogs.researchers.flatMap(r => r.keywords ?? [])].map(k => [k.toLowerCase(), k] as const)).values()];
+  const addKeyword = () => {
+    const value = keyword.trim();
+    if (value && keywords.length < 10 && !keywords.some(k => k.toLowerCase() === value.toLowerCase())) {
+      setKeywords([...keywords, value]); setKeyword(""); onDirty?.();
+    }
+  };
   const [status, setStatus] = useState(initial?.status ?? "active");
 
   return (
@@ -463,12 +483,16 @@ export function ResearcherForm({
       onDone={() => undefined}
       actions={<CancelButton onCancel={onCancel} />}
       onSubmit={async () => {
+        const pending = keyword.trim();
+        const nextKeywords = pending && !keywords.some(k => k.toLowerCase() === pending.toLowerCase()) ? [...keywords, pending] : keywords;
+        if (nextKeywords.length > 10) throw new Error(t("panel.keywordLimit"));
         const fields = {
           full_name: fullName.trim(),
           title: blank(title),
           email: blank(email),
           orcid: blank(orcid),
           expertise: blank(expertise),
+          keywords: nextKeywords,
           status,
         };
         const diff = changed(fields, initial);
@@ -513,6 +537,12 @@ export function ResearcherForm({
         placeholder="0000-0002-…"
       />
       <Input label={t("manage.field.expertise")} value={expertise} onChange={setExpertise} />
+      <label><span>{t("manage.field.keywords")} ({keywords.length}/10)</span>
+        <input list={keywordListId} value={keyword} maxLength={100} disabled={keywords.length >= 10} onChange={e => setKeyword(e.target.value)} onKeyDown={e => { if(e.key === "Enter"){e.preventDefault();addKeyword();} }} />
+        <datalist id={keywordListId}>{keywordOptions.map(k => <option key={k} value={k} />)}</datalist>
+      </label>
+      <button type="button" disabled={!keyword.trim() || keywords.length >= 10} onClick={addKeyword}>{t("panel.addKeyword")}</button>
+      <div>{keywords.map(k => <button type="button" key={k} aria-label={t("panel.removeKeyword", {keyword: k})} onClick={() => { setKeywords(keywords.filter(v => v !== k)); onDirty?.(); }}>{k} ×</button>)}</div>
       <Select
         label={t("manage.field.status")}
         value={status}
@@ -600,6 +630,7 @@ export function AnalysisForm({
       )}
       <TypeSelect
         label={t("manage.field.analysisType")}
+        addLabel={t("panel.addAnalysisType")}
         types={catalogs.analysisTypes}
         value={typeId}
         onChange={setTypeId}
@@ -622,7 +653,8 @@ export function AnalysisForm({
         onChange={setAvailability}
         placeholder={null}
       >
-        {options(t, ["available", "limited", "unavailable", "archived"])}
+        {!["available", "unavailable"].includes(availability) && <option value={availability}>{statusLabel(t, availability)} ({t("panel.legacyStatus")})</option>}
+        {options(t, ["available", "unavailable"])}
       </Select>
       <Input
         label={t("manage.field.description")}
@@ -642,10 +674,11 @@ export type MicroorganismValues = {
   description: string | null;
 };
 
-export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<MicroorganismValues>) {
+export function MicroorganismForm({ initial, onSaved, onCancel, catalogs, onOpenExisting }: FormProps<MicroorganismValues> & { catalogs?: Catalogs; onOpenExisting?: (ref: EntityRef, hasDraft: boolean) => void }) {
   const t = useT();
   const [scientificName, setScientificName] = useState(text(initial?.scientific_name));
   const [commonName, setCommonName] = useState(text(initial?.common_name));
+  const [existingOrganism, setExistingOrganism] = useState("");
   const [description, setDescription] = useState(text(initial?.description));
 
   return (
@@ -658,7 +691,7 @@ export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<Micr
       onSubmit={async () => {
         const fields = {
           scientific_name: scientificName.trim(),
-          common_name: blank(commonName),
+          common_name: initial ? blank(commonName) : null,
           description: blank(description),
         };
         const diff = changed(fields, initial);
@@ -677,15 +710,17 @@ export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<Micr
         return message;
       }}
     >
+      {!initial && catalogs && <SearchSelect label={t("search.organism")} value={existingOrganism} onChange={setExistingOrganism} placeholder={t("manage.pick.organism")} options={catalogs.microorganisms.map(o => ({id:o.id,label:o.scientific_name}))} />}
+      {!initial && existingOrganism && <button type="button" onClick={() => onOpenExisting?.({kind: "microorganism", id: Number(existingOrganism)}, Boolean(scientificName.trim() || description.trim()))}>{t("panel.openExisting")}</button>}
       <Input
         label={t("manage.field.scientificName")}
         value={scientificName}
         onChange={setScientificName}
         required
       />
-      <Input label={t("manage.field.commonName")} value={commonName} onChange={setCommonName} />
+      {initial?.common_name && <Input label={t("manage.field.commonName")} value={commonName} onChange={setCommonName} />}
       <Input
-        label={t("manage.field.description")}
+        label={t("manage.field.notes")}
         value={description}
         onChange={setDescription}
       />
@@ -706,8 +741,10 @@ function TypeSelect({
   onChange,
   create,
   onChanged,
+  addLabel,
 }: {
   label: string;
+  addLabel?: string;
   types: CatalogItem[];
   value: string;
   onChange: (value: string) => void;
@@ -785,7 +822,7 @@ function TypeSelect({
         </div>
       ) : (
         <button type="button" className="link-button" onClick={() => setAdding(true)}>
-          {t("panel.newType")}
+          {addLabel ?? t("panel.newType")}
         </button>
       )}
     </div>
@@ -833,11 +870,9 @@ export function AnalysisLinks({
         optionLabel={t("search.instrument")}
         optionPlaceholder={t("manage.pick.instrument")}
         emptyMessage={t("panel.links.noInstruments")}
-        roles={["required", "optional", "alternative"]}
-        roleLabel={t("manage.field.usage")}
-        onSubmit={(id, usage) =>
+        onSubmit={(id) =>
           api
-            .linkInstrument(analysisId, { institution_instrument_id: Number(id), usage })
+            .linkInstrument(analysisId, { institution_instrument_id: Number(id), usage: "required" })
             .then(() => t("connect.instrument.done"))
         }
         onChanged={onLinked}
@@ -881,6 +916,32 @@ export function AnalysisLinks({
         onChanged={onLinked}
       />
     </div>
+  );
+}
+
+export function MicroorganismLinks({organismId, linked, catalogs, onLinked}: {
+  organismId: number;
+  linked: number[];
+  catalogs: Catalogs;
+  onLinked: () => void;
+}) {
+  const t = useT();
+  return (
+    <LinkForm
+      title={t("connect.targetAnalysis.title")}
+      hint={t("connect.targetAnalysis.hint")}
+      submitLabel={t("connect.targetAnalysis.submit")}
+      options={catalogs.institutionAnalyses.filter(a => !linked.includes(a.id)).map(a => ({
+        value: String(a.id),
+        label: [a.public_name || catalogs.analysisTypes.find(type => type.id === a.analysis_type_id)?.name || String(a.id),
+          catalogs.institutions.find(i => i.id === a.institution_id)?.name].filter(Boolean).join(" — "),
+      }))}
+      optionLabel={t("search.analysis")}
+      optionPlaceholder={t("manage.pick.analysis")}
+      emptyMessage={t("connect.targetAnalysis.empty")}
+      onSubmit={id => api.linkTarget(Number(id), {microorganism_id: organismId}).then(() => t("connect.organism.done"))}
+      onChanged={onLinked}
+    />
   );
 }
 

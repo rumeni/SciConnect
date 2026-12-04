@@ -46,6 +46,7 @@ export type Researcher = {
   email: string | null;
   orcid: string | null;
   expertise: string | null;
+  keywords?: string[];
   status: string;
 };
 
@@ -86,6 +87,7 @@ export type ResearcherMatch = {
   email: string | null;
   orcid: string | null;
   expertise: string | null;
+  keywords?: string[];
   status: string;
   role: string | null;
 };
@@ -187,6 +189,8 @@ export type Catalogs = {
   microorganisms: Microorganism[];
   researchers: Researcher[];
   institutionInstruments: InstitutionInstrument[];
+  researcherKeywords?: string[];
+  instrumentCatalog?: { manufacturer: string; instrument_type_id: number; model: string }[];
   institutionAnalyses: InstitutionAnalysis[];
 };
 
@@ -297,6 +301,7 @@ export type ResearcherDetailView = {
   email: string | null;
   orcid: string | null;
   expertise: string | null;
+  keywords?: string[];
   status: string;
   institution: InstitutionRef;
   analyses: AnalysisRef[];

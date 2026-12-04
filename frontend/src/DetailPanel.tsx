@@ -1,3 +1,4 @@
+import { orcidHref } from "./orcid";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import {
@@ -6,6 +7,7 @@ import {
   InstitutionForm,
   InstrumentForm,
   MicroorganismForm,
+  MicroorganismLinks,
   ResearcherForm,
   statusLabel,
 } from "./EntityForms";
@@ -59,7 +61,7 @@ type Content = {
   subtitle?: string;
   status?: string;
   map?: { latitude: number; longitude: number; label: string } | { missing: string };
-  facts: { label: string; value: string }[];
+  facts: { label: string; value: string; href?: string }[];
   sections: {
     title: string;
     empty: string;
@@ -308,6 +310,11 @@ export function DetailPanel({
               catalogs={catalogs}
               onCatalogChanged={onChanged}
               onSaved={created}
+              onDirty={() => { dirty.current = true; }}
+              onOpenExisting={(ref, hasDraft) => {
+                if (hasDraft) leave.current(() => onOpen(ref));
+                else { dirty.current = false; onOpen(ref); }
+              }}
               onCancel={stack.length > 1 ? onBack : onClose}
             />
           </>
@@ -327,6 +334,7 @@ export function DetailPanel({
               catalogs={catalogs}
               onCatalogChanged={onChanged}
               onSaved={(_ref, message, unchanged) => edited(message, unchanged)}
+              onDirty={() => { dirty.current = true; }}
               onCancel={() => {
                 dirty.current = false;
                 setEditing(false);
@@ -441,7 +449,7 @@ export function DetailPanel({
                 {content.facts.map((fact) => (
                   <div key={fact.label}>
                     <dt>{fact.label}</dt>
-                    <dd>{fact.value}</dd>
+                    <dd>{fact.href ? <a href={fact.href} target="_blank" rel="noopener noreferrer">{fact.value}</a> : fact.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -492,6 +500,10 @@ export function DetailPanel({
               </section>
             ))}
 
+            {canEdit && shown.kind === "microorganism" && (
+              <MicroorganismLinks key={shown.data.id} organismId={shown.data.id}
+                linked={shown.data.analyses.map(a => a.id)} catalogs={catalogs} onLinked={reload} />
+            )}
             {canEdit && shown.kind === "analysis" && (
               <section className="detail-section">
                 <h3>{t("panel.links.title")}</h3>
@@ -565,14 +577,14 @@ function InstitutionSteps({
       step: "instruments",
     },
     {
-      label: t("panel.steps.researchers", { count: data.researchers.length }),
-      done: data.researchers.length > 0,
-      step: "researchers",
-    },
-    {
       label: t("panel.steps.analyses", { count: data.analyses.length }),
       done: data.analyses.length > 0,
       step: "analyses",
+    },
+    {
+      label: t("panel.steps.researchers", { count: data.researchers.length }),
+      done: data.researchers.length > 0,
+      step: "researchers",
     },
     {
       label: t("panel.steps.links", { done: connected, total: data.analyses.length }),
@@ -741,7 +753,7 @@ const analysisLabel = (item: AnalysisRef) => item.public_name || item.type_name;
 const instrumentItem = (item: InstrumentRef, remove?: Removal): LinkItem => ({
   ref: { kind: "instrument", id: item.id },
   label: instrumentLabel(item),
-  badge: item.usage ?? undefined,
+  
   note: [item.manufacturer, item.model].filter(Boolean).join(" ") || item.status,
   remove,
 });
@@ -749,7 +761,7 @@ const instrumentItem = (item: InstrumentRef, remove?: Removal): LinkItem => ({
 const analysisItem = (item: AnalysisRef, remove?: Removal): LinkItem => ({
   ref: { kind: "analysis", id: item.id },
   label: analysisLabel(item),
-  badge: item.role ?? item.usage ?? undefined,
+  badge: item.role ?? undefined,
   note: item.institution ? item.institution.name : item.availability,
   remove,
 });
@@ -819,8 +831,10 @@ const ownedAnalysisItem = (t: Translate, offering: AnalysisRef): LinkItem =>
     ),
   );
 
-const fact = (label: string, value: string | number | null | undefined) =>
-  value === null || value === undefined || value === "" ? [] : [{ label, value: String(value) }];
+const fact = (label: string, value: string | number | null | undefined, href?: string) =>
+  value === null || value === undefined || value === "" ? [] : [{ label, value: String(value), href }];
+
+
 
 function describe(detail: EntityDetail, t: Translate): Content {
   switch (detail.kind) {
@@ -895,7 +909,8 @@ function describe(detail: EntityDetail, t: Translate): Content {
         facts: [
           ...fact(t("detail.fact.title"), item.title),
           ...fact(t("detail.fact.email"), item.email),
-          ...fact(t("detail.fact.orcid"), item.orcid),
+          ...fact(t("detail.fact.orcid"), item.orcid, orcidHref(item.orcid, item.email)),
+          ...fact(t("manage.field.keywords"), item.keywords?.join(", ")),
         ],
         sections: [
           {
@@ -1098,6 +1113,8 @@ type FormCallbacks = {
   onCatalogChanged: () => void;
   onSaved: (ref: EntityRef, message: string, unchanged?: boolean) => void;
   onCancel: () => void;
+  onDirty?: () => void;
+  onOpenExisting?: (ref: EntityRef, hasDraft: boolean) => void;
 };
 
 /** The empty form for a new record of one kind. */
@@ -1117,13 +1134,14 @@ function PanelForm({
           institutionId={institutionId}
           catalogs={rest.catalogs}
           onSaved={rest.onSaved}
+          onDirty={rest.onDirty}
           onCancel={rest.onCancel}
         />
       );
     case "analysis":
       return <AnalysisForm institutionId={institutionId} {...rest} />;
     case "microorganism":
-      return <MicroorganismForm onSaved={rest.onSaved} onCancel={rest.onCancel} />;
+      return <MicroorganismForm catalogs={rest.catalogs} onSaved={rest.onSaved} onCancel={rest.onCancel} onOpenExisting={rest.onOpenExisting} />;
   }
 }
 
@@ -1149,6 +1167,7 @@ function EditForm({ detail, ...rest }: FormCallbacks & { detail: EntityDetail })
           initial={detail.data}
           catalogs={rest.catalogs}
           onSaved={rest.onSaved}
+          onDirty={rest.onDirty}
           onCancel={rest.onCancel}
         />
       );

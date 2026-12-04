@@ -97,3 +97,46 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+
+  browser-feedback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: sqlite:////tmp/sciconnect-browser-ci.db
+      APP_ADMIN_TOKEN: browser-ci-test-token-not-a-production-secret
+      APP_RATE_LIMIT_ENABLED: "false"
+      APP_GEOCODING_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start isolated API
+        working-directory: backend
+        run: |
+          pip install .
+          python -c "from app.core.database import Base, engine; from app.modules.catalog import models; Base.metadata.create_all(engine)"
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/sciconnect-browser-api.log 2>&1 &
+      - name: Install browser and start frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm install --prefix /tmp/sciconnect-browser-tools --no-audit --no-fund playwright@1.58.2
+          /tmp/sciconnect-browser-tools/node_modules/.bin/playwright install --with-deps chromium
+          npm run dev -- --host 127.0.0.1 > /tmp/sciconnect-browser-web.log 2>&1 &
+      - name: Run browser acceptance scenarios
+        working-directory: frontend
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/v1/catalog/instrument-types >/dev/null && curl -fsS http://127.0.0.1:5173 >/dev/null; then break; fi
+            sleep 1
+          done
+          PLAYWRIGHT_MODULE=/tmp/sciconnect-browser-tools/node_modules/playwright/index.mjs node tests/browser-feedback.mjs
+      - name: Print service logs on failure
+        if: failure()
+        run: |
+          cat /tmp/sciconnect-browser-api.log /tmp/sciconnect-browser-web.log || true

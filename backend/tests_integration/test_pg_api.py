@@ -5,9 +5,12 @@ representative path on the production dialect, where constraint enforcement,
 column lengths and transaction rollback differ from SQLite.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import insert, text
+from sqlalchemy import insert, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
@@ -16,9 +19,11 @@ from app.modules.catalog.models import (
     INSTITUTION_SLUG_MAX_LENGTH,
     Institution,
     InstitutionAnalysisInstrument,
+    InstitutionInstrument,
+    InstrumentCatalogEntry,
     Researcher,
 )
-from app.seed import seed_catalog
+from app.seed import INSTITUTIONS, cleanup_demo, seed_catalog
 
 
 def _create(client: TestClient, path: str, payload: dict) -> dict:
@@ -238,3 +243,71 @@ def test_postgres_rejects_linking_another_institutions_instrument(
                     institution_id=owner["id"],
                 )
             )
+
+
+def test_concurrent_instrument_creates_have_one_winner(client: TestClient) -> None:
+    institution = _institution(client, "Concurrent lab")
+    kind = _create(client, "/catalog/instrument-types", {"name": "PCR"})
+    barrier = Barrier(2)
+    payload = {
+        "institution_id": institution["id"], "instrument_type_id": kind["id"],
+        "manufacturer": "Bio-Rad", "model": "CFX96", "display_name": "Unit 1",
+    }
+
+    def create_unit():
+        barrier.wait(timeout=10)
+        return client.post("/api/v1/catalog/institution-instruments", json=payload).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.submit(create_unit), pool.submit(create_unit)
+        assert sorted([first.result(timeout=20), second.result(timeout=20)]) == [201, 409]
+
+
+def test_direct_postgres_write_cannot_duplicate_named_unit(client: TestClient, pg_engine: Engine):
+    institution = _institution(client, "Direct write lab")
+    kind = _create(client, "/catalog/instrument-types", {"name": "PCR"})
+    payload = {
+        "institution_id": institution["id"], "instrument_type_id": kind["id"],
+        "manufacturer": "Bio-Rad", "model": "CFX96", "display_name": "Unit 1",
+    }
+    _create(client, "/catalog/institution-instruments", payload)
+    with pytest.raises(IntegrityError), pg_engine.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO institution_instruments
+                (institution_id, instrument_type_id, manufacturer, model, display_name, status)
+            VALUES (:institution_id, :instrument_type_id, ' bio-rad ', 'cfx96', 'unit 1',
+                    'operational')
+        """), payload)
+
+
+def test_pg_cleanup_rechecks_preview_and_preserves_real_data(pg_engine, clean_tables):
+    with Session(pg_engine) as db:
+        seed_catalog(db)
+        units = list(db.scalars(select(InstitutionInstrument)))
+        for type_id, manufacturer, model in {
+            (u.instrument_type_id, u.manufacturer or "", u.model or "") for u in units
+            if u.manufacturer or u.model
+        }:
+            db.add(InstrumentCatalogEntry(instrument_type_id=type_id,
+                                          manufacturer=manufacturer, model=model))
+        db.commit()
+        preview = cleanup_demo(db)
+        db.rollback()
+        with Session(pg_engine) as other:
+            row = other.scalar(select(Institution).where(
+                Institution.slug == INSTITUTIONS[0]["slug"]
+            ))
+            row.name = "Modified after preview"
+            other.add(Institution(name="Real", slug="real", city="Nis", country="Serbia"))
+            other.commit()
+        with pytest.raises(ValueError, match="Catalog changed"):
+            cleanup_demo(db, dry_run=False, expected_report=preview)
+        db.rollback()
+        fresh = cleanup_demo(db)
+        db.rollback()
+        cleanup_demo(db, dry_run=False, expected_report=fresh)
+        db.commit()
+        assert set(db.scalars(select(Institution.slug))) == {
+            INSTITUTIONS[0]["slug"], "real",
+        }
+        assert len(list(db.scalars(select(InstrumentCatalogEntry)))) > 0

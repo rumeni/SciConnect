@@ -111,7 +111,7 @@ def test_a_researcher_is_edited_and_orcid_stays_unique(client: TestClient) -> No
     first = _create(
         client,
         "/catalog/researchers",
-        {"institution_id": institution["id"], "full_name": "Ana", "orcid": "0000-0001"},
+        {"institution_id": institution["id"], "full_name": "Ana", "orcid": "0000-0002-1825-0097"},
     )
     second = _create(
         client,
@@ -120,11 +120,11 @@ def test_a_researcher_is_edited_and_orcid_stays_unique(client: TestClient) -> No
     )
 
     renamed = _patch(client, f"/catalog/researchers/{first['id']}", {"title": "Dr"})
-    clash = _patch(client, f"/catalog/researchers/{second['id']}", {"orcid": "0000-0001"})
+    clash = _patch(client, f"/catalog/researchers/{second['id']}", {"orcid": "0000-0002-1825-0097"})
 
     assert renamed.status_code == 200
     assert renamed.json()["title"] == "Dr"
-    assert renamed.json()["orcid"] == "0000-0001"
+    assert renamed.json()["orcid"] == "0000-0002-1825-0097"
     assert clash.status_code == 409
 
 

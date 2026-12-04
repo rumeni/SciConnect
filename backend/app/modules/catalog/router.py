@@ -17,6 +17,7 @@ from app.modules.catalog.models import (
     Institution,
     InstitutionAnalysis,
     InstitutionInstrument,
+    InstrumentCatalogEntry,
     InstrumentType,
     Microorganism,
     Researcher,
@@ -48,6 +49,7 @@ from app.modules.catalog.schemas import (
     InstitutionMapPoint,
     InstitutionSummary,
     InstitutionUpdate,
+    InstrumentCatalogItem,
     InstrumentDetailView,
     InstrumentTypeDetailView,
     LinkAck,
@@ -106,10 +108,12 @@ def _commit(db: Session, work):
     except IntegrityError as error:
         db.rollback()
         logger.info("Write rejected by a database constraint: %s", error)
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "That record conflicts with one that already exists.",
-        ) from error
+        constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+        message = {
+            "uq_instrument_identity": "This institution already has that instrument",
+            "uq_institution_analysis_type": "This institution already offers that analysis type",
+        }.get(constraint, "That record conflicts with one that already exists.")
+        raise HTTPException(status.HTTP_409_CONFLICT, message) from error
     return result
 
 
@@ -221,6 +225,42 @@ def geocode(
     return GeocodeResult(
         latitude=located.latitude, longitude=located.longitude, label=located.label
     )
+
+
+@router.get("/catalog/instrument-catalog", response_model=list[InstrumentCatalogItem])
+def list_instrument_catalog(db: DbSession, guest: Guest) -> list[InstrumentCatalogEntry]:
+    if guest:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Admin key required")
+    entries = db.scalars(select(InstrumentCatalogEntry).order_by(
+        InstrumentCatalogEntry.manufacturer, InstrumentCatalogEntry.instrument_type_id,
+        InstrumentCatalogEntry.model,
+    ))
+    unique = {}
+    for row in entries:
+        key = (row.manufacturer.strip().casefold(), row.instrument_type_id,
+               row.model.strip().casefold())
+        unique.setdefault(key, row)
+    return list(unique.values())
+
+
+@router.delete("/catalog/instrument-catalog")
+def remove_instrument_catalog_entry(
+    db: DbSession, instrument_type_id: int, manufacturer: str = "", model: str = "",
+) -> dict[str, int]:
+    return {"removed": _commit(db, lambda: service.remove_instrument_catalog_entry(
+        db, instrument_type_id, manufacturer, model
+    ))}
+
+
+@router.get("/admin/catalog/researcher-keywords", response_model=list[str])
+def list_researcher_keywords(db: DbSession, guest: Guest) -> list[str]:
+    if guest:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Admin key required")
+    unique = {}
+    for keywords in db.scalars(select(Researcher.keywords)):
+        for keyword in keywords:
+            unique.setdefault(keyword.casefold(), keyword)
+    return sorted(unique.values(), key=str.casefold)
 
 
 @router.get("/catalog/instrument-types", response_model=list[CatalogItem])

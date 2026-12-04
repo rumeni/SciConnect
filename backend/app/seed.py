@@ -19,8 +19,9 @@ nothing yet detects, and an offering with no target organisms at all.
 from __future__ import annotations
 
 import argparse
+import os
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
@@ -32,6 +33,7 @@ from app.modules.catalog.models import (
     InstitutionAnalysisResearcher,
     InstitutionAnalysisTarget,
     InstitutionInstrument,
+    InstrumentCatalogEntry,
     InstrumentType,
     Microorganism,
     Researcher,
@@ -816,6 +818,7 @@ def reset_catalog(db: Session) -> int:
         InstitutionAnalysisResearcher,
         InstitutionAnalysis,
         InstitutionInstrument,
+        InstrumentCatalogEntry,
         Researcher,
         Institution,
         InstrumentType,
@@ -849,7 +852,6 @@ def seed_catalog(db: Session) -> str:
     )
     db.flush()
 
-    orcid_serial = 0
     counts = {"institutions": 0, "instruments": 0, "researchers": 0, "offerings": 0}
 
     for spec in INSTITUTIONS:
@@ -887,13 +889,13 @@ def seed_catalog(db: Session) -> str:
 
         people: dict[str, Researcher] = {}
         for key, full_name, title, expertise in spec["researchers"]:
-            orcid_serial += 1
             person = Researcher(
                 institution_id=institution.id,
                 full_name=full_name,
                 title=title,
                 email=_contact(full_name),
-                orcid=f"0000-0002-{orcid_serial:04d}-0000",
+                # Demo profiles must never impersonate a real ORCID account.
+                orcid=None,
                 expertise=expertise,
                 status="active",
             )
@@ -950,17 +952,227 @@ def seed(*, reset: bool = False) -> str:
         return "\n".join(notes)
 
 
+def _unchanged_demo(institution: Institution, spec: dict, orcids: dict) -> bool:
+    """Legacy seed lacks provenance: preserve every uncertain or modified record."""
+    fields = (
+        "name", "slug", "description", "address", "city", "country",
+        "website", "contact_email", "latitude", "longitude",
+    )
+    if any(getattr(institution, field) != spec[field] for field in fields):
+        return False
+    if institution.status != "active" or institution.location_manual:
+        return False
+    units = {
+        key: next((u for u in institution.instruments
+                   if (u.instrument_type.name, u.display_name, u.manufacturer, u.model)
+                   == (kind, name, manufacturer, model)
+                   and u.status == "operational" and u.access_notes is None), None)
+        for key, kind, name, manufacturer, model in spec["instruments"]
+    }
+    people = {
+        key: next((p for p in institution.researchers
+                   if (p.full_name, p.title, p.expertise, p.email)
+                   == (name, title, expertise, _contact(name))
+                   and p.status == "active" and not p.keywords
+                   and p.orcid in (None, orcids[(spec["slug"], key)])), None)
+        for key, name, title, expertise in spec["researchers"]
+    }
+    if (
+        len(institution.instruments) != len(units)
+        or len(institution.researchers) != len(people)
+        or len(institution.analyses) != len(spec["offerings"])
+        or any(unit is None for unit in units.values())
+        or any(person is None for person in people.values())
+    ):
+        return False
+    for expected in spec["offerings"]:
+        analysis = next((a for a in institution.analyses
+                         if a.analysis_type.name == expected["analysis_type"]), None)
+        if (
+            analysis is None
+            or analysis.public_name != expected["public_name"]
+            or analysis.turnaround_days != expected["turnaround_days"]
+            or analysis.availability != expected.get("availability", "available")
+            or analysis.description is not None
+        ):
+            return False
+        if {
+            (link.institution_instrument_id, link.usage) for link in analysis.instrument_links
+        } != {(units[key].id, "required") for key in expected.get("instruments", [])}:
+            return False
+        if {link.microorganism.scientific_name for link in analysis.target_links} != set(
+            expected.get("targets", [])
+        ):
+            return False
+        if {
+            (link.researcher_id, link.role) for link in analysis.researcher_links
+        } != {(people[key].id, role) for key, role in expected.get("researchers", {}).items()}:
+            return False
+    return True
+
+
+def cleanup_demo(
+    db: Session, *, dry_run: bool = True, include_reference_data: bool = False,
+    expected_report: dict | None = None,
+) -> dict:
+    """Remove unchanged demo rows; full reference cleanup requires an exact seed snapshot."""
+    if not dry_run and db.get_bind().dialect.name == "postgresql":
+        # Freeze writes during verification and deletion, never while prompting.
+        db.execute(text("LOCK TABLE " + ", ".join(sorted(
+            model.__tablename__ for model in (Institution, InstitutionInstrument,
+                InstitutionAnalysis, Researcher, InstrumentType, AnalysisType, Microorganism,
+                InstrumentCatalogEntry, InstitutionAnalysisTarget, InstitutionAnalysisInstrument,
+                InstitutionAnalysisResearcher)
+        )) + " IN SHARE ROW EXCLUSIVE MODE"))
+        db.expire_all()
+    specs = {spec["slug"]: spec for spec in INSTITUTIONS}
+    candidates = list(db.scalars(select(Institution).where(Institution.slug.in_(specs))))
+    orcids = {}
+    serial = 0
+    for spec in INSTITUTIONS:
+        for key, *_ in spec["researchers"]:
+            serial += 1
+            orcids[(spec["slug"], key)] = f"0000-0002-{serial:04d}-0000"
+    matched = [row for row in candidates if _unchanged_demo(row, specs[row.slug], orcids)]
+    counts = {
+        "institutions": len(matched),
+        "instruments": sum(len(row.instruments) for row in matched),
+        "researchers": sum(len(row.researchers) for row in matched),
+        "analyses": sum(len(row.analyses) for row in matched),
+        "instrument_links": sum(len(a.instrument_links) for r in matched for a in r.analyses),
+        "target_links": sum(len(a.target_links) for r in matched for a in r.analyses),
+        "researcher_links": sum(len(a.researcher_links) for r in matched for a in r.analyses),
+    }
+    # Legacy backfill copied demo instruments into the independent suggestion catalog.
+    # Keep any suggestion used by a surviving unit, including modified demo institutions.
+    def suggestion_key(kind: str, manufacturer: str | None, model: str | None) -> tuple:
+        return (kind.strip().casefold(), (manufacturer or "").strip().casefold(),
+                (model or "").strip().casefold())
+
+    demo_keys = {
+        suggestion_key(kind, manufacturer, model)
+        for spec in INSTITUTIONS
+        for _, kind, _, manufacturer, model in spec["instruments"]
+        if manufacturer or model
+    }
+    matched_ids = {row.id for row in matched}
+    surviving_keys = {
+        suggestion_key(kind, unit.manufacturer, unit.model)
+        for unit, kind in db.execute(
+            select(InstitutionInstrument, InstrumentType.name)
+            .join(InstrumentType, InstrumentType.id == InstitutionInstrument.instrument_type_id)
+        )
+        if unit.institution_id not in matched_ids
+    }
+    catalog_rows = list(db.execute(
+        select(InstrumentCatalogEntry, InstrumentType.name)
+        .join(InstrumentType, InstrumentType.id == InstrumentCatalogEntry.instrument_type_id)
+    ))
+    obsolete = [
+        entry for entry, kind in catalog_rows
+        if suggestion_key(kind, entry.manufacturer, entry.model) in demo_keys - surviving_keys
+    ]
+    counts["instrument_catalog"] = len(obsolete)
+    if include_reference_data:
+        expected_entries = {
+            (manufacturer or "", kind, model or "")
+            for spec in INSTITUTIONS
+            for _, kind, _, manufacturer, model in spec["instruments"]
+            if manufacturer or model
+        }
+        actual_entries = {
+            (entry.manufacturer, kind, entry.model)
+            for entry, kind in db.execute(
+                select(InstrumentCatalogEntry, InstrumentType.name)
+                .join(InstrumentType,
+                      InstrumentType.id == InstrumentCatalogEntry.instrument_type_id)
+            )
+        }
+        all_institutions = list(db.scalars(select(Institution.id)))
+        if (
+            len(matched) != len(INSTITUTIONS)
+            or len(all_institutions) != len(matched)
+            or {(r.name, r.description) for r in db.scalars(select(InstrumentType))}
+                != set(INSTRUMENT_TYPES)
+            or {(r.name, r.description) for r in db.scalars(select(AnalysisType))}
+                != set(ANALYSIS_TYPES)
+            or {(r.scientific_name, r.common_name, r.description)
+                for r in db.scalars(select(Microorganism))}
+                != {(name, common, None) for name, common in MICROORGANISMS}
+            or not actual_entries.issubset(expected_entries)
+        ):
+            raise ValueError("Full demo cleanup refused: catalog differs from the seed snapshot.")
+        counts.update(instrument_types=len(INSTRUMENT_TYPES), analysis_types=len(ANALYSIS_TYPES),
+                      microorganisms=len(MICROORGANISMS), instrument_catalog=len(actual_entries))
+    report = {
+        "counts": counts,
+        "catalog_entries": sorted((r.instrument_type_id, r.manufacturer, r.model)
+                                  for r in obsolete),
+        "eligible": sorted(row.slug for row in matched),
+        "preserved": sorted(row.slug for row in candidates if row not in matched),
+        "shared_reference_data": ("remove verified seed snapshot" if include_reference_data
+                                  else "shared types retained; unused demo suggestions removed"),
+    }
+    if expected_report is not None and report != expected_report:
+        raise ValueError("Catalog changed after preview; rerun the dry run before deleting.")
+    if not dry_run:
+        if include_reference_data:
+            reset_catalog(db)
+        else:
+            for row in matched:
+                db.delete(row)
+            for entry in obsolete:
+                db.delete(entry)
+            db.flush()
+    return report
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="python -m app.seed",
-        description="Fill the catalogue with demo data.",
+        description="Fill the catalogue with demo data or selectively remove demo institutions.",
     )
+    parser.add_argument("--reset", action="store_true", help="Reset disposable local catalogues.")
     parser.add_argument(
-        "--reset",
-        action="store_true",
-        help="Delete everything in the catalogue first, then seed it again.",
+        "--demo-only", action="store_true", help="Remove unchanged seed institutions."
     )
+    parser.add_argument("--dry-run", action="store_true", help="Preview cleanup without writes.")
+    parser.add_argument(
+        "--include-reference-data", action="store_true",
+        help="Clear reference records only if the entire catalog matches the demo snapshot.",
+    )
+    parser.add_argument("--backup-verified", action="store_true", help="Confirm a verified backup.")
     args = parser.parse_args(argv)
+    if args.demo_only:
+        if args.reset:
+            parser.error("--demo-only and --reset cannot be combined")
+        with SessionLocal() as db:
+            url = db.get_bind().url
+            target = f"{url.host or 'local'}/{url.database or 'memory'}"
+            print(f"Target database: {target}")
+            preview = cleanup_demo(db, include_reference_data=args.include_reference_data)
+            print(preview)
+            db.rollback()  # Release preview locks before asking the operator.
+            if args.dry_run:
+                return
+            if os.getenv("APP_SEED_ON_STARTUP", "false").strip().lower() in {
+                "true", "1", "yes", "on",
+            }:
+                parser.error("Disable APP_SEED_ON_STARTUP before cleanup.")
+            if not args.backup_verified:
+                parser.error("A verified backup and --backup-verified are required.")
+            if input(f"Type {target} to confirm: ") != target:
+                parser.error("Confirmation did not match.")
+            try:
+                print(cleanup_demo(db, dry_run=False, expected_report=preview,
+                                   include_reference_data=args.include_reference_data))
+                db.commit()
+            except ValueError as error:
+                db.rollback()
+                parser.error(str(error))
+        return
+    if args.dry_run or args.backup_verified or args.include_reference_data:
+        parser.error("Cleanup flags require --demo-only")
     print(seed(reset=args.reset))
 
 

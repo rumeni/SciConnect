@@ -1,4 +1,4 @@
-import { FormEvent, ReactNode, useState } from "react";
+import { FormEvent, ReactNode, useId, useState } from "react";
 import { useT } from "./i18n";
 
 export function Select({
@@ -51,6 +51,7 @@ export function Input({
   min,
   max,
   step,
+  suggestions,
 }: {
   label: string;
   value: string;
@@ -62,11 +63,14 @@ export function Input({
   min?: number;
   max?: number;
   step?: number | "any";
+  suggestions?: string[];
 }) {
+  const listId = useId();
   return (
     <label>
       <span>{label}</span>
       <input
+        list={suggestions ? listId : undefined}
         type={type}
         value={value}
         required={required}
@@ -76,6 +80,7 @@ export function Input({
         step={step}
         onChange={(event) => onChange(event.target.value)}
       />
+      {suggestions && <datalist id={listId}>{suggestions.map(value => <option key={value} value={value} />)}</datalist>}
     </label>
   );
 }

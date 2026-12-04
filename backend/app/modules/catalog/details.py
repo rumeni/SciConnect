@@ -201,6 +201,7 @@ def researcher_detail(
         email=researcher.email,
         orcid=researcher.orcid,
         expertise=researcher.expertise,
+        keywords=researcher.keywords,
         status=researcher.status,
         institution=_institution_ref(researcher.institution),
         analyses=[

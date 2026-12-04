@@ -22,6 +22,7 @@ from app.modules.catalog.models import (
     InstitutionAnalysisResearcher,
     InstitutionAnalysisTarget,
     InstitutionInstrument,
+    InstrumentCatalogEntry,
     InstrumentType,
     Microorganism,
     Researcher,
@@ -94,6 +95,7 @@ def _researcher_match(researcher: Researcher, role: str | None = None) -> Resear
         email=researcher.email,
         orcid=researcher.orcid,
         expertise=researcher.expertise,
+        keywords=researcher.keywords,
         status=researcher.status,
         role=role,
     )
@@ -464,13 +466,105 @@ def create_researcher(db: Session, payload: ResearcherCreate) -> Researcher:
     return record
 
 
+def _instrument_key(value: str | None) -> str:
+    return (value or "").strip().casefold()
+
+
+def _check_instrument_duplicate(
+    db: Session,
+    institution_id: int,
+    type_id: int,
+    manufacturer: str | None,
+    model: str | None,
+    display_name: str | None,
+    exclude: int | None = None,
+) -> None:
+    # Serialize inventory writes for this institution on PostgreSQL; two
+    # concurrent requests cannot both pass the duplicate check.
+    db.execute(
+        select(Institution.id).where(Institution.id == institution_id)
+        .with_for_update(key_share=True)
+    )
+    if not any(_instrument_key(v) for v in (manufacturer, model, display_name)):
+        return
+    candidates = db.scalars(
+        select(InstitutionInstrument).where(
+            InstitutionInstrument.institution_id == institution_id,
+            InstitutionInstrument.instrument_type_id == type_id,
+        )
+    )
+    if any(
+        unit.id != exclude
+        and _instrument_key(unit.manufacturer) == _instrument_key(manufacturer)
+        and _instrument_key(unit.model) == _instrument_key(model)
+        and _instrument_key(unit.display_name) == _instrument_key(display_name)
+        for unit in candidates
+    ):
+        raise ConflictError("This institution already has that instrument")
+
+
+def _remember_instrument(db: Session, unit: InstitutionInstrument) -> None:
+    if not unit.manufacturer and not unit.model:
+        return
+    # Serialize catalog additions across institutions sharing an instrument type.
+    db.execute(
+        select(InstrumentType.id).where(
+            InstrumentType.id == unit.instrument_type_id
+        ).with_for_update(key_share=True)
+    )
+    manufacturer, model = unit.manufacturer or "", unit.model or ""
+    entries = db.scalars(
+        select(InstrumentCatalogEntry).where(
+            InstrumentCatalogEntry.instrument_type_id == unit.instrument_type_id
+        )
+    )
+    if not any(
+        _instrument_key(entry.manufacturer) == _instrument_key(manufacturer)
+        and _instrument_key(entry.model) == _instrument_key(model)
+        for entry in entries
+    ):
+        db.add(InstrumentCatalogEntry(
+            manufacturer=manufacturer, instrument_type_id=unit.instrument_type_id, model=model
+        ))
+
+
+def remove_instrument_catalog_entry(
+    db: Session, type_id: int, manufacturer: str, model: str,
+) -> int:
+    _get_or_404(db, InstrumentType, type_id, "Instrument type")
+    db.execute(
+        select(InstrumentType.id).where(InstrumentType.id == type_id)
+        .with_for_update(key_share=True)
+    )
+    key = (_instrument_key(manufacturer), _instrument_key(model))
+    units = db.scalars(
+        select(InstitutionInstrument).where(InstitutionInstrument.instrument_type_id == type_id)
+    )
+    if any((_instrument_key(u.manufacturer), _instrument_key(u.model)) == key for u in units):
+        raise ConflictError("Catalog entry is still used by an instrument")
+    entries = list(db.scalars(
+        select(InstrumentCatalogEntry).where(InstrumentCatalogEntry.instrument_type_id == type_id)
+    ))
+    matched = [r for r in entries
+               if (_instrument_key(r.manufacturer), _instrument_key(r.model)) == key]
+    for entry in matched:
+        db.delete(entry)
+    db.flush()
+    return len(matched)
+
+
 def create_institution_instrument(
     db: Session, payload: InstitutionInstrumentCreate
 ) -> InstitutionInstrument:
     _get_or_404(db, Institution, payload.institution_id, "Institution")
     _get_or_404(db, InstrumentType, payload.instrument_type_id, "Instrument type")
+    _check_instrument_duplicate(
+        db, payload.institution_id, payload.instrument_type_id, payload.manufacturer,
+        payload.model, payload.display_name
+    )
     record = InstitutionInstrument(**payload.model_dump())
     db.add(record)
+    _remember_instrument(db, record)
     db.flush()
     return record
 
@@ -603,7 +697,17 @@ def update_institution_instrument(
     changes = payload.model_dump(exclude_unset=True)
     if "instrument_type_id" in changes:
         _get_or_404(db, InstrumentType, changes["instrument_type_id"], "Instrument type")
+    if any(k in changes for k in ("instrument_type_id", "manufacturer", "model", "display_name")):
+        _check_instrument_duplicate(
+            db, record.institution_id,
+            changes.get("instrument_type_id", record.instrument_type_id),
+            changes.get("manufacturer", record.manufacturer),
+            changes.get("model", record.model), changes.get("display_name", record.display_name),
+            record.id,
+        )
     _apply(record, changes)
+    if any(k in changes for k in ("instrument_type_id", "manufacturer", "model")):
+        _remember_instrument(db, record)
     db.flush()
     return record
 
@@ -759,6 +863,14 @@ def filter_options(db: Session, filters: CapabilityFilters) -> FilterOptions:
     organisms, _ = without(microorganism_ids=[])
     researchers, researcher_filters = without(researcher_ids=[])
     places, _ = without(city=None)
+    organism_pairs = [
+        (target.id, target.scientific_name)
+        for item in organisms for analysis in item.matched_analyses for target in analysis.targets
+    ]
+    # Unlinked organisms are discoverable when no other facet is selected.
+    if not (filters.institution_ids or filters.instrument_type_ids or filters.analysis_type_ids
+            or filters.researcher_ids or filters.city or filters.country):
+        organism_pairs = list(db.execute(select(Microorganism.id, Microorganism.scientific_name)))
 
     return FilterOptions(
         institutions=_options(
@@ -772,14 +884,7 @@ def filter_options(db: Session, filters: CapabilityFilters) -> FilterOptions:
                 for analysis in item.matched_analyses
             ]
         ),
-        microorganisms=_options(
-            [
-                (target.id, target.scientific_name)
-                for item in organisms
-                for analysis in item.matched_analyses
-                for target in analysis.targets
-            ]
-        ),
+        microorganisms=_options(organism_pairs),
         researchers=_options(_researcher_pairs(researchers, researcher_filters)),
         cities=_cities(item.institution.city for item in places),
     )

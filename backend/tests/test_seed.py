@@ -1,13 +1,17 @@
+import pytest
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from app import seed as seed_module
 from app.modules.catalog.models import (
     Institution,
     InstitutionAnalysisResearcher,
+    InstitutionInstrument,
+    InstrumentCatalogEntry,
     InstrumentType,
     Researcher,
 )
-from app.seed import INSTITUTIONS, is_empty, reset_catalog, seed_catalog
+from app.seed import INSTITUTIONS, cleanup_demo, is_empty, reset_catalog, seed_catalog
 
 EXPECTED_RESEARCHERS = sum(len(spec["researchers"]) for spec in INSTITUTIONS)
 EXPECTED_ROLES = sum(
@@ -83,3 +87,130 @@ def test_reset_clears_hand_made_records_too(db: Session) -> None:
     reset_catalog(db)
 
     assert is_empty(db)
+
+
+def test_selective_cleanup_preserves_real_and_modified_records(db: Session) -> None:
+    seed_catalog(db)
+    real = Institution(name="Real lab", slug="real-lab", city="Nis", country="Serbia")
+    db.add(real)
+    changed = db.scalar(select(Institution).where(Institution.slug == INSTITUTIONS[0]["slug"]))
+    changed.name = "Edited demo"
+    db.flush()
+    preview = cleanup_demo(db)
+    assert preview["counts"]["institutions"] == len(INSTITUTIONS) - 1
+    assert _count(db, Institution) == len(INSTITUTIONS) + 1
+    assert changed.slug in preview["preserved"]
+    report = cleanup_demo(db, dry_run=False)
+    assert report == preview
+    assert _count(db, Institution) == 2
+    assert db.scalar(select(Institution).where(Institution.slug == "real-lab")) is not None
+    assert _count(db, InstrumentType) > 0
+
+
+def test_exact_demo_snapshot_can_be_fully_cleared(db: Session) -> None:
+    seed_catalog(db)
+    preview = cleanup_demo(db, include_reference_data=True)
+    assert preview["counts"]["institutions"] == len(INSTITUTIONS)
+    cleanup_demo(db, dry_run=False, include_reference_data=True, expected_report=preview)
+    assert is_empty(db)
+
+
+def test_full_cleanup_refuses_mixed_catalog(db: Session) -> None:
+    seed_catalog(db)
+    db.add(Institution(name="Real lab", slug="real-lab", city="Nis", country="Serbia"))
+    db.flush()
+    with pytest.raises(ValueError, match="differs"):
+        cleanup_demo(db, dry_run=False, include_reference_data=True)
+    assert _count(db, Institution) == len(INSTITUTIONS) + 1
+
+
+def test_cleanup_removes_unused_demo_suggestions_but_keeps_shared_and_real(db: Session):
+    seed_catalog(db)
+    units = list(db.scalars(select(InstitutionInstrument)))
+    keys = {(u.instrument_type_id, u.manufacturer or "", u.model or "") for u in units
+            if u.manufacturer or u.model}
+    for type_id, manufacturer, model in keys:
+        db.add(InstrumentCatalogEntry(instrument_type_id=type_id,
+                                      manufacturer=manufacturer, model=model))
+    chosen = units[0]
+    real = Institution(name="Real lab", slug="real-lab", city="Nis", country="Serbia")
+    db.add(real)
+    db.flush()
+    db.add(InstitutionInstrument(
+        institution_id=real.id, instrument_type_id=chosen.instrument_type_id,
+        manufacturer=chosen.manufacturer, model=chosen.model,
+    ))
+    db.add(InstrumentCatalogEntry(
+        instrument_type_id=chosen.instrument_type_id, manufacturer="Real brand", model="R1",
+    ))
+    db.flush()
+    preview = cleanup_demo(db)
+    assert preview["counts"]["instrument_catalog"] == len(keys) - 1
+    assert _count(db, InstrumentCatalogEntry) == len(keys) + 1
+    cleanup_demo(db, dry_run=False, expected_report=preview)
+    remaining = {(r.instrument_type_id, r.manufacturer, r.model)
+                 for r in db.scalars(select(InstrumentCatalogEntry))}
+    assert remaining == {
+        (chosen.instrument_type_id, chosen.manufacturer or "", chosen.model or ""),
+        (chosen.instrument_type_id, "Real brand", "R1"),
+    }
+
+
+@pytest.mark.parametrize(("args", "startup", "answer"), [
+    (["--demo-only", "--reset"], "false", None),
+    (["--demo-only"], "false", None),
+    (["--demo-only", "--backup-verified"], "true", None),
+    (["--demo-only", "--backup-verified"], "1", None),
+    (["--demo-only", "--backup-verified"], "false", "wrong database"),
+    (["--dry-run"], "false", None),
+])
+def test_cleanup_cli_refuses_unsafe_requests(db, monkeypatch, args, startup, answer):
+    seed_catalog(db)
+    db.commit()
+    monkeypatch.setattr(seed_module, "SessionLocal", sessionmaker(bind=db.get_bind()))
+    monkeypatch.setenv("APP_SEED_ON_STARTUP", startup)
+    monkeypatch.setattr("builtins.input", lambda _: answer)
+    with pytest.raises(SystemExit) as error:
+        seed_module.main(args)
+    assert error.value.code == 2
+    db.expire_all()
+    assert _count(db, Institution) == len(INSTITUTIONS)
+
+
+def test_cleanup_cli_preview_then_confirm(db, monkeypatch, capsys):
+    seed_catalog(db)
+    db.commit()
+    monkeypatch.setattr(seed_module, "SessionLocal", sessionmaker(bind=db.get_bind()))
+    monkeypatch.setenv("APP_SEED_ON_STARTUP", "false")
+    def confirm(prompt):
+        assert "local/:memory:" in prompt
+        return "local/:memory:"
+    monkeypatch.setattr("builtins.input", confirm)
+    seed_module.main(["--demo-only", "--dry-run"])
+    assert "Target database: local/:memory:" in capsys.readouterr().out
+    assert _count(db, Institution) == len(INSTITUTIONS)
+    db.rollback()
+    seed_module.main(["--demo-only", "--include-reference-data", "--backup-verified"])
+    db.expire_all()
+    assert is_empty(db)
+
+
+def test_demo_researchers_have_no_fabricated_orcids(db: Session):
+    seed_catalog(db)
+    assert all(row.orcid is None for row in db.scalars(select(Researcher)))
+    assert cleanup_demo(db, include_reference_data=True)["counts"]["institutions"] == len(
+        INSTITUTIONS
+    )
+
+
+def test_cleanup_still_recognizes_old_demo_orcids(db: Session):
+    seed_catalog(db)
+    serial = 0
+    for spec in INSTITUTIONS:
+        institution = db.scalar(select(Institution).where(Institution.slug == spec["slug"]))
+        for _, name, *_ in spec["researchers"]:
+            serial += 1
+            person = next(r for r in institution.researchers if r.full_name == name)
+            person.orcid = f"0000-0002-{serial:04d}-0000"
+    db.flush()
+    assert cleanup_demo(db)["counts"]["institutions"] == len(INSTITUTIONS)
