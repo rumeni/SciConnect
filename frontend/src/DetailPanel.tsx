@@ -441,7 +441,7 @@ export function DetailPanel({
                 {content.facts.map((fact) => (
                   <div key={fact.label}>
                     <dt>{fact.label}</dt>
-                    <dd>{fact.value}</dd>
+                    <dd>{fact.label === t("detail.fact.orcid") && /^(?:https:\/\/orcid\.org\/)?\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(fact.value) ? <a href={`https://orcid.org/${fact.value.split("/").pop()}`} target="_blank" rel="noopener noreferrer">{fact.value}</a> : fact.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -741,7 +741,7 @@ const analysisLabel = (item: AnalysisRef) => item.public_name || item.type_name;
 const instrumentItem = (item: InstrumentRef, remove?: Removal): LinkItem => ({
   ref: { kind: "instrument", id: item.id },
   label: instrumentLabel(item),
-  badge: item.usage ?? undefined,
+  
   note: [item.manufacturer, item.model].filter(Boolean).join(" ") || item.status,
   remove,
 });
@@ -749,7 +749,7 @@ const instrumentItem = (item: InstrumentRef, remove?: Removal): LinkItem => ({
 const analysisItem = (item: AnalysisRef, remove?: Removal): LinkItem => ({
   ref: { kind: "analysis", id: item.id },
   label: analysisLabel(item),
-  badge: item.role ?? item.usage ?? undefined,
+  badge: item.role ?? undefined,
   note: item.institution ? item.institution.name : item.availability,
   remove,
 });
@@ -896,6 +896,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
           ...fact(t("detail.fact.title"), item.title),
           ...fact(t("detail.fact.email"), item.email),
           ...fact(t("detail.fact.orcid"), item.orcid),
+          ...fact(t("manage.field.keywords"), item.keywords?.join(", ")),
         ],
         sections: [
           {
@@ -1123,7 +1124,7 @@ function PanelForm({
     case "analysis":
       return <AnalysisForm institutionId={institutionId} {...rest} />;
     case "microorganism":
-      return <MicroorganismForm onSaved={rest.onSaved} onCancel={rest.onCancel} />;
+      return <MicroorganismForm catalogs={rest.catalogs} onSaved={rest.onSaved} onCancel={rest.onCancel} />;
   }
 }
 

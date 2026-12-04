@@ -465,11 +465,19 @@ def create_researcher(db: Session, payload: ResearcherCreate) -> Researcher:
     return record
 
 
+def _check_instrument_duplicate(db: Session, institution_id: int, type_id: int, manufacturer: str | None, model: str | None, exclude: int | None = None) -> None:
+    norm = lambda value: (value or "").strip().casefold()
+    candidates = db.scalars(select(InstitutionInstrument).where(InstitutionInstrument.institution_id == institution_id, InstitutionInstrument.instrument_type_id == type_id))
+    if any(unit.id != exclude and norm(unit.manufacturer) == norm(manufacturer) and norm(unit.model) == norm(model) for unit in candidates):
+        raise ConflictError("This institution already has that instrument")
+
+
 def create_institution_instrument(
     db: Session, payload: InstitutionInstrumentCreate
 ) -> InstitutionInstrument:
     _get_or_404(db, Institution, payload.institution_id, "Institution")
     _get_or_404(db, InstrumentType, payload.instrument_type_id, "Instrument type")
+    _check_instrument_duplicate(db, payload.institution_id, payload.instrument_type_id, payload.manufacturer, payload.model)
     record = InstitutionInstrument(**payload.model_dump())
     db.add(record)
     db.flush()
@@ -604,6 +612,8 @@ def update_institution_instrument(
     changes = payload.model_dump(exclude_unset=True)
     if "instrument_type_id" in changes:
         _get_or_404(db, InstrumentType, changes["instrument_type_id"], "Instrument type")
+    if any(k in changes for k in ("instrument_type_id", "manufacturer", "model")):
+        _check_instrument_duplicate(db, record.institution_id, changes.get("instrument_type_id", record.instrument_type_id), changes.get("manufacturer", record.manufacturer), changes.get("model", record.model), record.id)
     _apply(record, changes)
     db.flush()
     return record

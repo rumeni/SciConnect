@@ -355,7 +355,7 @@ class MicroorganismUpdate(_PartialUpdate):
 
 
 class ResearcherUpdate(_PartialUpdate):
-    _required = ("full_name", "status")
+    _required = ("full_name", "status", "keywords")
 
     full_name: str | None = Field(default=None, min_length=1, max_length=200)
     title: str | None = Field(default=None, max_length=160)

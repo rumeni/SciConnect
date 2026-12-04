@@ -84,6 +84,8 @@ async function readError(response: Response): Promise<string> {
   try {
     const body = await response.json();
     const detail = body?.detail;
+    if (detail === "This institution already offers that analysis type") return say("api.duplicateAnalysis");
+    if (detail === "This institution already has that instrument") return say("api.duplicateInstrument");
     if (typeof detail === "string") return detail;
     if (Array.isArray(detail)) {
       return detail

@@ -5,9 +5,9 @@ import type { CreatableKind, PanelEntry } from "./types";
 const CREATE: { kind: CreatableKind; hint: MessageKey }[] = [
   { kind: "institution", hint: "manage.create.institution.hint" },
   { kind: "instrument", hint: "manage.create.instrument.hint" },
+  { kind: "analysis", hint: "manage.create.analysis.hint" },
   { kind: "microorganism", hint: "manage.create.microorganism.hint" },
   { kind: "researcher", hint: "manage.create.researcher.hint" },
-  { kind: "analysis", hint: "manage.create.analysis.hint" },
 ];
 
 /**

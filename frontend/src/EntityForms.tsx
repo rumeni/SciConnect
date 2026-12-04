@@ -619,6 +619,7 @@ export function AnalysisForm({
       )}
       <TypeSelect
         label={t("manage.field.analysisType")}
+        addLabel={t("panel.addAnalysisType")}
         types={catalogs.analysisTypes}
         value={typeId}
         onChange={setTypeId}
@@ -661,9 +662,10 @@ export type MicroorganismValues = {
   description: string | null;
 };
 
-export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<MicroorganismValues>) {
+export function MicroorganismForm({ initial, onSaved, onCancel, catalogs }: FormProps<MicroorganismValues> & { catalogs?: Catalogs }) {
   const t = useT();
   const [scientificName, setScientificName] = useState(text(initial?.scientific_name));
+  const [existingOrganism, setExistingOrganism] = useState("");
   const [description, setDescription] = useState(text(initial?.description));
 
   return (
@@ -695,6 +697,7 @@ export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<Micr
         return message;
       }}
     >
+      {!initial && catalogs && <SearchSelect label={t("search.organism")} value={existingOrganism} onChange={id => {setExistingOrganism(id); if(id) onSaved({kind: "microorganism", id: Number(id)}, "");}} placeholder={t("manage.pick.organism")} options={catalogs.microorganisms.map(o => ({id:o.id,label:o.scientific_name}))} />}
       <Input
         label={t("manage.field.scientificName")}
         value={scientificName}
@@ -702,7 +705,7 @@ export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<Micr
         required
       />
       <Input
-        label={t("manage.field.description")}
+        label={t("manage.field.notes")}
         value={description}
         onChange={setDescription}
       />
@@ -723,8 +726,10 @@ function TypeSelect({
   onChange,
   create,
   onChanged,
+  addLabel,
 }: {
   label: string;
+  addLabel?: string;
   types: CatalogItem[];
   value: string;
   onChange: (value: string) => void;
@@ -802,7 +807,7 @@ function TypeSelect({
         </div>
       ) : (
         <button type="button" className="link-button" onClick={() => setAdding(true)}>
-          {t("panel.newType")}
+          {addLabel ?? t("panel.newType")}
         </button>
       )}
     </div>
