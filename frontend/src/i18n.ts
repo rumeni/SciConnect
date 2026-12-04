@@ -893,7 +893,7 @@ const sr: Record<MessageKey, string> = {
   "manage.field.notes": "Napomena",
   "panel.institutionStatusHint": "Aktivne ustanove su vidljive u pretrazi; ustanove u pripremi i arhivirane nisu.",
   "panel.instrumentNameHint": "Opcioni lokalni naziv instrumenta.",
-  "panel.instrumentAccessHint": "Opcioni uslovi pristupa, zakazivanja ili korišćenja."
+  "panel.instrumentAccessHint": "Opcioni uslovi pristupa, zakazivanja ili korišćenja.",
   "panel.addAnalysisType": "Dodajte tip analize.",
   "api.duplicateAnalysis": "Ustanova već nudi taj tip analize.",
   "api.duplicateInstrument": "Ustanova već ima taj instrument.",
