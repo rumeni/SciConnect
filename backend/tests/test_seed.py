@@ -7,7 +7,7 @@ from app.modules.catalog.models import (
     InstrumentType,
     Researcher,
 )
-from app.seed import INSTITUTIONS, is_empty, reset_catalog, seed_catalog
+from app.seed import INSTITUTIONS, cleanup_demo, is_empty, reset_catalog, seed_catalog
 
 EXPECTED_RESEARCHERS = sum(len(spec["researchers"]) for spec in INSTITUTIONS)
 EXPECTED_ROLES = sum(
@@ -83,3 +83,21 @@ def test_reset_clears_hand_made_records_too(db: Session) -> None:
     reset_catalog(db)
 
     assert is_empty(db)
+
+
+def test_selective_cleanup_preserves_real_and_modified_records(db: Session) -> None:
+    seed_catalog(db)
+    real = Institution(name="Real lab", slug="real-lab", city="Nis", country="Serbia")
+    db.add(real)
+    changed = db.scalar(select(Institution).where(Institution.slug == INSTITUTIONS[0]["slug"]))
+    changed.name = "Edited demo"
+    db.flush()
+    preview = cleanup_demo(db)
+    assert preview["counts"]["institutions"] == len(INSTITUTIONS) - 1
+    assert _count(db, Institution) == len(INSTITUTIONS) + 1
+    assert changed.slug in preview["preserved"]
+    report = cleanup_demo(db, dry_run=False)
+    assert report == preview
+    assert _count(db, Institution) == 2
+    assert db.scalar(select(Institution).where(Institution.slug == "real-lab")) is not None
+    assert _count(db, InstrumentType) > 0

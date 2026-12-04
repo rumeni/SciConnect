@@ -239,11 +239,15 @@ praznoj staging bazi, ne na produkciji.
   u logu stalno ponavlja pokušaj da dobije sertifikat za `www`.
 
 
+
 ### Prelazak sa demo na stvarne podatke
 
-Ne pokretati na produkciji bez proverenog backupa i odobrenja vlasnika podataka.
-Proveriti da je APP_SEED_ON_STARTUP=false, zaustaviti unos podataka tokom održavanja,
-zatim u API okruženju pokrenuti `python -m app.seed --clear-only --confirm-clear`.
-Komanda briše **ceo katalog**, uključujući stvarne zapise i veze, ako postoje;
-nije selektivno brisanje demo zapisa. Proveriti praznu bazu pre ponovnog otvaranja unosa.
-Ne koristiti `--reset`, jer ponovo generiše demo podatke.
+Ne pokretati čišćenje bez proverenog backupa. Zaustaviti sve upise tokom održavanja,
+proveriti APP_SEED_ON_STARTUP=false i pokrenuti
+`python -m app.seed --demo-only --dry-run`. Prikazuje ciljnu bazu, broj redova,
+ustanove za brisanje i izmenjene demo ustanove koje se čuvaju. Nakon provere
+pokrenuti `python -m app.seed --demo-only --backup-verified` i ukucati prikazani
+identifikator baze. Brišu se samo prepoznate neizmenjene demo ustanove i njihovi
+pripadajući zapisi. Deljeni tipovi, mikroorganizmi i katalozi se namerno čuvaju
+jer stari seed nema pouzdano poreklo zapisa. Izmenjene demo ustanove pregledati
+ručno. Ne koristiti --reset na produkciji.
