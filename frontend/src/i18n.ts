@@ -380,6 +380,9 @@ const en = {
   "manage.field.orcid": "ORCID",
   "manage.field.keywords": "Keywords",
   "manage.field.notes": "Notes",
+  "panel.institutionStatusHint": "Active institutions appear in public search; drafts are being prepared; archived institutions are hidden.",
+  "panel.instrumentNameHint": "Optional local name for this instrument.",
+  "panel.instrumentAccessHint": "Optional conditions for access, booking or use.",
   "panel.addAnalysisType": "Add analysis type",
   "api.duplicateAnalysis": "This institution already offers that analysis type",
   "api.duplicateInstrument": "This institution already has that instrument",
@@ -888,9 +891,12 @@ const sr: Record<MessageKey, string> = {
   "manage.field.orcid": "ORCID",
   "manage.field.keywords": "Ključne reči",
   "manage.field.notes": "Napomena",
+  "panel.institutionStatusHint": "Aktivne ustanove su vidljive u pretrazi; ustanove u pripremi i arhivirane nisu.",
+  "panel.instrumentNameHint": "Opcioni lokalni naziv instrumenta.",
+  "panel.instrumentAccessHint": "Opcioni uslovi pristupa, zakazivanja ili korišćenja."
   "panel.addAnalysisType": "Dodajte tip analize.",
   "api.duplicateAnalysis": "Ustanova već nudi taj tip analize.",
-  "api.duplicateInstrument": "Ustanova već ima taj instrument."
+  "api.duplicateInstrument": "Ustanova već ima taj instrument.",
   "manage.field.expertise": "Oblast ekspertize",
   "manage.field.instrumentType": "Tip instrumenta",
   "manage.field.analysisType": "Tip analize",

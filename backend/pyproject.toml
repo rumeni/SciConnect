@@ -5,7 +5,7 @@ description = "SciConnect capability discovery API"
 requires-python = ">=3.12,<3.15"
 dependencies = [
   "alembic>=1.14,<2",
-  "fastapi>=0.115,<1",
+  "fastapi==0.115.14",
   "httpx>=0.28,<1",
   "psycopg[binary]>=3.2,<4",
   "pydantic-settings>=2.7,<3",

@@ -962,12 +962,18 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Delete everything in the catalogue first, then seed it again.",
     )
-    parser.add_argument("--clear-only", action="store_true", help="Delete all catalogue records without reseeding.")
-    parser.add_argument("--confirm-clear", action="store_true", help="Confirm destructive catalogue deletion.")
+    parser.add_argument(
+        "--clear-only", action="store_true", help="Delete catalogue records without reseeding."
+    )
+    parser.add_argument(
+        "--confirm-clear", action="store_true", help="Confirm destructive catalogue deletion."
+    )
     args = parser.parse_args(argv)
     if args.clear_only:
         if args.reset or not args.confirm_clear:
-            parser.error("--clear-only requires --confirm-clear and cannot be combined with --reset")
+            parser.error(
+                "--clear-only requires --confirm-clear and cannot be combined with --reset"
+            )
         with SessionLocal() as db:
             count = reset_catalog(db)
             db.commit()

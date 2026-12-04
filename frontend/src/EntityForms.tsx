@@ -212,6 +212,7 @@ export function InstitutionForm({ initial, onSaved, onCancel }: FormProps<Instit
       >
         {options(t, ["active", "draft", "archived"])}
       </Select>
+      <p className="form-note">{t("panel.institutionStatusHint")}</p>
       {initial && (
         <fieldset className="pin-picker">
           <legend>{t("panel.pin.title")}</legend>
@@ -408,6 +409,7 @@ export function InstrumentForm({
         <p className="form-note">{t("panel.typeChangeNote")}</p>
       )}
       <Input label={t("manage.field.displayName")} value={displayName} onChange={setDisplayName} />
+      <p className="form-note">{t("panel.instrumentNameHint")}</p>
       <Input
         label={t("manage.field.manufacturer")}
         value={manufacturer}
@@ -425,6 +427,7 @@ export function InstrumentForm({
         {options(t, ["operational", "maintenance", "unavailable", "archived"])}
       </Select>
       <Input label={t("panel.field.accessNotes")} value={notes} onChange={setNotes} />
+      <p className="form-note">{t("panel.instrumentAccessHint")}</p>
     </CreateForm>
   );
 }

@@ -276,7 +276,9 @@ class Researcher(TimestampMixin, Base):
     email: Mapped[str | None] = mapped_column(String(320))
     orcid: Mapped[str | None] = mapped_column(String(40), unique=True)
     expertise: Mapped[str | None] = mapped_column(Text)
-    keywords: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list, server_default='[]')
+    keywords: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default='[]'
+    )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
 
     institution: Mapped[Institution] = relationship(back_populates="researchers")

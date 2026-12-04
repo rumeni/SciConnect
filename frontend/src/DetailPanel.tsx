@@ -565,14 +565,14 @@ function InstitutionSteps({
       step: "instruments",
     },
     {
-      label: t("panel.steps.researchers", { count: data.researchers.length }),
-      done: data.researchers.length > 0,
-      step: "researchers",
-    },
-    {
       label: t("panel.steps.analyses", { count: data.analyses.length }),
       done: data.analyses.length > 0,
       step: "analyses",
+    },
+    {
+      label: t("panel.steps.researchers", { count: data.researchers.length }),
+      done: data.researchers.length > 0,
+      step: "researchers",
     },
     {
       label: t("panel.steps.links", { done: connected, total: data.analyses.length }),
