@@ -79,7 +79,7 @@ export function Input({
         step={step}
         onChange={(event) => onChange(event.target.value)}
       />
-      {suggestions && <datalist id={`choices-${label.replace(/\s/g, "-")}`}>{suggestions.map(value => <option key={value} value={value} />)}</datalist>
+      {suggestions && <datalist id={`choices-${label.replace(/\s/g, "-")}`}>{suggestions.map(value => <option key={value} value={value} />)}</datalist>}
     </label>
   );
 }
