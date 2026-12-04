@@ -125,8 +125,8 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
-          npm install --no-save --package-lock=false playwright@1.58.2
-          npx playwright install --with-deps chromium
+          npm install --prefix /tmp/sciconnect-browser-tools --no-audit --no-fund playwright@1.58.2
+          /tmp/sciconnect-browser-tools/node_modules/.bin/playwright install --with-deps chromium
           npm run dev -- --host 127.0.0.1 > /tmp/sciconnect-browser-web.log 2>&1 &
       - name: Run browser acceptance scenarios
         working-directory: frontend
@@ -135,7 +135,7 @@ jobs:
             if curl -fsS http://127.0.0.1:8000/api/v1/catalog/instrument-types >/dev/null && curl -fsS http://127.0.0.1:5173 >/dev/null; then break; fi
             sleep 1
           done
-          node tests/browser-feedback.mjs
+          PLAYWRIGHT_MODULE=/tmp/sciconnect-browser-tools/node_modules/playwright/index.mjs node tests/browser-feedback.mjs
       - name: Print service logs on failure
         if: failure()
         run: |

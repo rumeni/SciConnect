@@ -29,8 +29,11 @@ def upgrade():
     )
     op.execute(sa.text("""
         INSERT INTO instrument_catalog_entries (manufacturer, instrument_type_id, model)
-        SELECT DISTINCT COALESCE(manufacturer, ''), instrument_type_id, COALESCE(model, '')
+        SELECT MIN(trim(COALESCE(manufacturer, ''))), instrument_type_id,
+               MIN(trim(COALESCE(model, '')))
         FROM institution_instruments WHERE manufacturer IS NOT NULL OR model IS NOT NULL
+        GROUP BY instrument_type_id, lower(trim(COALESCE(manufacturer, ''))),
+                 lower(trim(COALESCE(model, '')))
     """))
 
 

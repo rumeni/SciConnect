@@ -17,6 +17,8 @@ import type { Catalogs, CatalogItem, EntityRef, InstitutionDetailView } from "./
 const blank = (value: string) => (value.trim() === "" ? null : value.trim());
 const text = (value: string | null | undefined) => value ?? "";
 
+const uniqueSuggestions = (values: string[]) => [...new Map(values.map(v => v.trim()).filter(Boolean).map(v => [v.toLowerCase(), v] as const)).values()].sort((a, b) => a.localeCompare(b));
+
 /** A stored status value in the tab's language; unknown values are shown as stored. */
 export function statusLabel(t: Translate, value: string): string {
   const key = `status.${value}` as MessageKey;
@@ -415,10 +417,10 @@ export function InstrumentForm({
         label={t("manage.field.manufacturer")}
         value={manufacturer}
         onChange={setManufacturer}
-        suggestions={[...new Set([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.manufacturer ?? "").filter(Boolean))]}
+        suggestions={uniqueSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.manufacturer ?? ""))}
       />
       <Input label={t("manage.field.model")} value={model} onChange={setModel}
-        suggestions={[...new Set([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].filter(i => (i.manufacturer ?? "").toLowerCase() === manufacturer.toLowerCase() && String(i.instrument_type_id) === typeId).map(i => i.model ?? "").filter(Boolean))]} />
+        suggestions={uniqueSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].filter(i => (i.manufacturer ?? "").trim().toLowerCase() === manufacturer.trim().toLowerCase() && String(i.instrument_type_id) === typeId).map(i => i.model ?? ""))} />
       <Select
         label={t("manage.field.status")}
         value={status}
