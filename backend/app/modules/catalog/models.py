@@ -4,13 +4,13 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
-    JSON,
     CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -142,6 +142,18 @@ class AnalysisType(TimestampMixin, Base):
     institution_analyses: Mapped[list[InstitutionAnalysis]] = relationship(
         back_populates="analysis_type"
     )
+
+
+class InstrumentCatalogEntry(Base):
+    """Names retained independently of an institution's inventory."""
+
+    __tablename__ = "instrument_catalog_entries"
+
+    manufacturer: Mapped[str] = mapped_column(String(160), primary_key=True)
+    instrument_type_id: Mapped[int] = mapped_column(
+        ForeignKey("instrument_types.id", ondelete="CASCADE"), primary_key=True
+    )
+    model: Mapped[str] = mapped_column(String(160), primary_key=True, default="")
 
 
 class InstitutionAnalysis(TimestampMixin, Base):

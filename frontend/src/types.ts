@@ -189,6 +189,7 @@ export type Catalogs = {
   microorganisms: Microorganism[];
   researchers: Researcher[];
   institutionInstruments: InstitutionInstrument[];
+  instrumentCatalog?: { manufacturer: string; instrument_type_id: number; model: string }[];
   institutionAnalyses: InstitutionAnalysis[];
 };
 

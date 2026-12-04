@@ -22,6 +22,7 @@ from app.modules.catalog.models import (
     InstitutionAnalysisResearcher,
     InstitutionAnalysisTarget,
     InstitutionInstrument,
+    InstrumentCatalogEntry,
     InstrumentType,
     Microorganism,
     Researcher,
@@ -465,11 +466,59 @@ def create_researcher(db: Session, payload: ResearcherCreate) -> Researcher:
     return record
 
 
-def _check_instrument_duplicate(db: Session, institution_id: int, type_id: int, manufacturer: str | None, model: str | None, exclude: int | None = None) -> None:
-    norm = lambda value: (value or "").strip().casefold()
-    candidates = db.scalars(select(InstitutionInstrument).where(InstitutionInstrument.institution_id == institution_id, InstitutionInstrument.instrument_type_id == type_id))
-    if any(unit.id != exclude and norm(unit.manufacturer) == norm(manufacturer) and norm(unit.model) == norm(model) for unit in candidates):
+def _instrument_key(value: str | None) -> str:
+    return (value or "").strip().casefold()
+
+
+def _check_instrument_duplicate(
+    db: Session,
+    institution_id: int,
+    type_id: int,
+    manufacturer: str | None,
+    model: str | None,
+    exclude: int | None = None,
+) -> None:
+    # Serialize inventory writes for this institution on PostgreSQL; two
+    # concurrent requests cannot both pass the duplicate check.
+    db.execute(select(Institution.id).where(Institution.id == institution_id).with_for_update())
+    candidates = db.scalars(
+        select(InstitutionInstrument).where(
+            InstitutionInstrument.institution_id == institution_id,
+            InstitutionInstrument.instrument_type_id == type_id,
+        )
+    )
+    if any(
+        unit.id != exclude
+        and _instrument_key(unit.manufacturer) == _instrument_key(manufacturer)
+        and _instrument_key(unit.model) == _instrument_key(model)
+        for unit in candidates
+    ):
         raise ConflictError("This institution already has that instrument")
+
+
+def _remember_instrument(db: Session, unit: InstitutionInstrument) -> None:
+    if not unit.manufacturer and not unit.model:
+        return
+    # Serialize catalog additions across institutions sharing an instrument type.
+    db.execute(
+        select(InstrumentType.id).where(
+            InstrumentType.id == unit.instrument_type_id
+        ).with_for_update()
+    )
+    manufacturer, model = unit.manufacturer or "", unit.model or ""
+    entries = db.scalars(
+        select(InstrumentCatalogEntry).where(
+            InstrumentCatalogEntry.instrument_type_id == unit.instrument_type_id
+        )
+    )
+    if not any(
+        _instrument_key(entry.manufacturer) == _instrument_key(manufacturer)
+        and _instrument_key(entry.model) == _instrument_key(model)
+        for entry in entries
+    ):
+        db.add(InstrumentCatalogEntry(
+            manufacturer=manufacturer, instrument_type_id=unit.instrument_type_id, model=model
+        ))
 
 
 def create_institution_instrument(
@@ -477,9 +526,12 @@ def create_institution_instrument(
 ) -> InstitutionInstrument:
     _get_or_404(db, Institution, payload.institution_id, "Institution")
     _get_or_404(db, InstrumentType, payload.instrument_type_id, "Instrument type")
-    _check_instrument_duplicate(db, payload.institution_id, payload.instrument_type_id, payload.manufacturer, payload.model)
+    _check_instrument_duplicate(
+        db, payload.institution_id, payload.instrument_type_id, payload.manufacturer, payload.model
+    )
     record = InstitutionInstrument(**payload.model_dump())
     db.add(record)
+    _remember_instrument(db, record)
     db.flush()
     return record
 
@@ -613,8 +665,14 @@ def update_institution_instrument(
     if "instrument_type_id" in changes:
         _get_or_404(db, InstrumentType, changes["instrument_type_id"], "Instrument type")
     if any(k in changes for k in ("instrument_type_id", "manufacturer", "model")):
-        _check_instrument_duplicate(db, record.institution_id, changes.get("instrument_type_id", record.instrument_type_id), changes.get("manufacturer", record.manufacturer), changes.get("model", record.model), record.id)
+        _check_instrument_duplicate(
+            db, record.institution_id,
+            changes.get("instrument_type_id", record.instrument_type_id),
+            changes.get("manufacturer", record.manufacturer),
+            changes.get("model", record.model), record.id,
+        )
     _apply(record, changes)
+    _remember_instrument(db, record)
     db.flush()
     return record
 

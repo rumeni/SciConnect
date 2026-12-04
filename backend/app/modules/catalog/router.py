@@ -17,6 +17,7 @@ from app.modules.catalog.models import (
     Institution,
     InstitutionAnalysis,
     InstitutionInstrument,
+    InstrumentCatalogEntry,
     InstrumentType,
     Microorganism,
     Researcher,
@@ -221,6 +222,16 @@ def geocode(
     return GeocodeResult(
         latitude=located.latitude, longitude=located.longitude, label=located.label
     )
+
+
+@router.get("/catalog/instrument-catalog")
+def list_instrument_catalog(db: DbSession) -> list[dict[str, str | int]]:
+    entries = db.scalars(select(InstrumentCatalogEntry))
+    return [
+        {"manufacturer": row.manufacturer, "instrument_type_id": row.instrument_type_id,
+         "model": row.model}
+        for row in entries
+    ]
 
 
 @router.get("/catalog/instrument-types", response_model=list[CatalogItem])

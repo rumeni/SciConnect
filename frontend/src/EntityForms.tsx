@@ -411,11 +411,11 @@ export function InstrumentForm({
       <Input
         label={t("manage.field.manufacturer")}
         value={manufacturer}
-        onChange={setManufacturer}
+        onChange={value => { setManufacturer(value); setModel(""); }}
+        suggestions={[...new Set([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.manufacturer ?? "").filter(Boolean))]}
       />
-      <label><span>{t("manage.field.manufacturer")}</span><select value={manufacturer} onChange={e => setManufacturer(e.target.value)}><option value="">{t("manage.field.optional")}</option>{[...new Set([manufacturer, ...catalogs.institutionInstruments.map(i => i.manufacturer ?? "")])].filter(Boolean).map(v => <option key={v}>{v}</option>)}</select></label>
-      <Input label={t("manage.field.model")} value={model} onChange={setModel} />
-      <label><span>{t("manage.field.model")}</span><select value={model} onChange={e => setModel(e.target.value)}><option value="">{t("manage.field.optional")}</option>{[...new Set([model, ...catalogs.institutionInstruments.filter(i => i.manufacturer === manufacturer && String(i.instrument_type_id) === typeId).map(i => i.model ?? "")])].filter(Boolean).map(v => <option key={v}>{v}</option>)}</select></label>
+      <Input label={t("manage.field.model")} value={model} onChange={setModel}
+        suggestions={[...new Set([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].filter(i => (i.manufacturer ?? "").toLowerCase() === manufacturer.toLowerCase() && String(i.instrument_type_id) === typeId).map(i => i.model ?? "").filter(Boolean))]} />
       <Select
         label={t("manage.field.status")}
         value={status}
@@ -574,7 +574,7 @@ export function AnalysisForm({
   const [turnaround, setTurnaround] = useState(
     initial?.turnaround_days ? String(initial.turnaround_days) : "",
   );
-  const [availability, setAvailability] = useState(initial?.availability === "archived" || initial?.availability === "unavailable" ? "unavailable" : "available");
+  const [availability, setAvailability] = useState(initial?.availability ?? "available");
   const [description, setDescription] = useState(text(initial?.description));
 
   return (
@@ -642,7 +642,7 @@ export function AnalysisForm({
         onChange={setAvailability}
         placeholder={null}
       >
-        {options(t, ["available", "unavailable"])}
+        {options(t, [...new Set(["available", "unavailable", availability])])}
       </Select>
       <Input
         label={t("manage.field.description")}

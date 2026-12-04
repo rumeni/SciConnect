@@ -264,7 +264,10 @@ class ResearcherCreate(BaseModel):
     @classmethod
     def validate_keywords(cls, values: list[str]) -> list[str]:
         cleaned = [v.strip() for v in values]
-        if any(not v or len(v) > 100 for v in cleaned) or len({v.casefold() for v in cleaned}) != len(cleaned):
+        if (
+            any(not v or len(v) > 100 for v in cleaned)
+            or len({v.casefold() for v in cleaned}) != len(cleaned)
+        ):
             raise ValueError("Keywords must be unique, nonempty and at most 100 characters")
         return cleaned
     status: Literal["active", "inactive", "archived"] = "active"
@@ -368,7 +371,10 @@ class ResearcherUpdate(_PartialUpdate):
     @classmethod
     def validate_keywords(cls, values: list[str]) -> list[str]:
         cleaned = [v.strip() for v in values]
-        if any(not v or len(v) > 100 for v in cleaned) or len({v.casefold() for v in cleaned}) != len(cleaned):
+        if (
+            any(not v or len(v) > 100 for v in cleaned)
+            or len({v.casefold() for v in cleaned}) != len(cleaned)
+        ):
             raise ValueError("Keywords must be unique, nonempty and at most 100 characters")
         return cleaned
     status: Literal["active", "inactive", "archived"] | None = None

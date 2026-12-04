@@ -164,6 +164,7 @@ export const api = {
     request<AdminInstitution[]>("/api/v1/admin/catalog/institutions", {
       headers: adminHeaders(),
     }),
+  instrumentCatalog: () => request<NonNullable<Catalogs["instrumentCatalog"]>>("/api/v1/catalog/instrument-catalog"),
   instrumentTypes: () => request<CatalogItem[]>("/api/v1/catalog/instrument-types"),
   analysisTypes: () => request<CatalogItem[]>("/api/v1/catalog/analysis-types"),
   microorganisms: () => request<Microorganism[]>("/api/v1/catalog/microorganisms"),
@@ -263,6 +264,7 @@ export async function loadCatalogs(includeHidden = false): Promise<Catalogs> {
     researchers,
     institutionInstruments,
     institutionAnalyses,
+    instrumentCatalog,
   ] = await Promise.all([
     includeHidden ? api.adminInstitutions() : api.institutions(),
     api.instrumentTypes(),
@@ -271,6 +273,7 @@ export async function loadCatalogs(includeHidden = false): Promise<Catalogs> {
     api.researchers(),
     api.institutionInstruments(),
     api.institutionAnalyses(),
+    includeHidden ? api.instrumentCatalog() : Promise.resolve([]),
   ]);
   return {
     institutions,
@@ -280,5 +283,6 @@ export async function loadCatalogs(includeHidden = false): Promise<Catalogs> {
     researchers,
     institutionInstruments,
     institutionAnalyses,
+    instrumentCatalog,
   };
 }
