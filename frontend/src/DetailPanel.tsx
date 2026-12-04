@@ -1,3 +1,4 @@
+import { orcidHref } from "./orcid";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import {
@@ -833,15 +834,7 @@ const ownedAnalysisItem = (t: Translate, offering: AnalysisRef): LinkItem =>
 const fact = (label: string, value: string | number | null | undefined, href?: string) =>
   value === null || value === undefined || value === "" ? [] : [{ label, value: String(value), href }];
 
-const orcidHref = (value: string | null) => {
-  const id = value?.trim().match(/^(?:(?:https?:\/\/)?(?:www\.)?orcid\.org\/)?([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X])\/?$/i)?.[1]?.toUpperCase();
-  if (!id) return undefined;
-  const digits = id.replaceAll("-", "");
-  let total = 0;
-  for (const digit of digits.slice(0, -1)) total = (total + Number(digit)) * 2;
-  const check = (12 - total % 11) % 11;
-  return digits.at(-1) === (check === 10 ? "X" : String(check)) ? "https://orcid.org/" + id : undefined;
-};
+
 
 function describe(detail: EntityDetail, t: Translate): Content {
   switch (detail.kind) {
@@ -916,7 +909,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
         facts: [
           ...fact(t("detail.fact.title"), item.title),
           ...fact(t("detail.fact.email"), item.email),
-          ...fact(t("detail.fact.orcid"), item.orcid, orcidHref(item.orcid)),
+          ...fact(t("detail.fact.orcid"), item.orcid, orcidHref(item.orcid, item.email)),
           ...fact(t("manage.field.keywords"), item.keywords?.join(", ")),
         ],
         sections: [
