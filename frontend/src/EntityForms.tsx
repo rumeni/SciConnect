@@ -645,7 +645,6 @@ export type MicroorganismValues = {
 export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<MicroorganismValues>) {
   const t = useT();
   const [scientificName, setScientificName] = useState(text(initial?.scientific_name));
-  const [commonName, setCommonName] = useState(text(initial?.common_name));
   const [description, setDescription] = useState(text(initial?.description));
 
   return (
@@ -658,7 +657,7 @@ export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<Micr
       onSubmit={async () => {
         const fields = {
           scientific_name: scientificName.trim(),
-          common_name: blank(commonName),
+          common_name: initial?.common_name ?? null,
           description: blank(description),
         };
         const diff = changed(fields, initial);
@@ -683,7 +682,6 @@ export function MicroorganismForm({ initial, onSaved, onCancel }: FormProps<Micr
         onChange={setScientificName}
         required
       />
-      <Input label={t("manage.field.commonName")} value={commonName} onChange={setCommonName} />
       <Input
         label={t("manage.field.description")}
         value={description}
@@ -833,11 +831,9 @@ export function AnalysisLinks({
         optionLabel={t("search.instrument")}
         optionPlaceholder={t("manage.pick.instrument")}
         emptyMessage={t("panel.links.noInstruments")}
-        roles={["required", "optional", "alternative"]}
-        roleLabel={t("manage.field.usage")}
-        onSubmit={(id, usage) =>
+        onSubmit={(id) =>
           api
-            .linkInstrument(analysisId, { institution_instrument_id: Number(id), usage })
+            .linkInstrument(analysisId, { institution_instrument_id: Number(id), usage: "required" })
             .then(() => t("connect.instrument.done"))
         }
         onChanged={onLinked}
