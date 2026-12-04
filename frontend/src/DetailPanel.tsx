@@ -6,6 +6,7 @@ import {
   InstitutionForm,
   InstrumentForm,
   MicroorganismForm,
+  MicroorganismLinks,
   ResearcherForm,
   statusLabel,
 } from "./EntityForms";
@@ -492,6 +493,10 @@ export function DetailPanel({
               </section>
             ))}
 
+            {canEdit && shown.kind === "microorganism" && (
+              <MicroorganismLinks key={shown.data.id} organismId={shown.data.id}
+                linked={shown.data.analyses.map(a => a.id)} catalogs={catalogs} onLinked={reload} />
+            )}
             {canEdit && shown.kind === "analysis" && (
               <section className="detail-section">
                 <h3>{t("panel.links.title")}</h3>

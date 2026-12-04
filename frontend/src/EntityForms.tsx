@@ -577,7 +577,8 @@ export function AnalysisForm({
   const [turnaround, setTurnaround] = useState(
     initial?.turnaround_days ? String(initial.turnaround_days) : "",
   );
-  const [availability, setAvailability] = useState(initial?.availability ?? "available");
+  const initialAvailability = ["unavailable", "archived"].includes(initial?.availability ?? "") ? "unavailable" : "available";
+  const [availability, setAvailability] = useState(initialAvailability);
   const [description, setDescription] = useState(text(initial?.description));
 
   return (
@@ -593,7 +594,7 @@ export function AnalysisForm({
           public_name: blank(publicName),
           description: blank(description),
           turnaround_days: turnaround === "" ? null : Number(turnaround),
-          availability,
+          availability: initial && availability === initialAvailability ? initial.availability : availability,
         };
         const diff = changed(fields, initial);
         if (initial && isEmpty(diff)) {
@@ -645,7 +646,7 @@ export function AnalysisForm({
         onChange={setAvailability}
         placeholder={null}
       >
-        {options(t, [...new Set(["available", "unavailable", availability])])}
+        {options(t, ["available", "unavailable"])}
       </Select>
       <Input
         label={t("manage.field.description")}
@@ -904,6 +905,32 @@ export function AnalysisLinks({
         onChanged={onLinked}
       />
     </div>
+  );
+}
+
+export function MicroorganismLinks({organismId, linked, catalogs, onLinked}: {
+  organismId: number;
+  linked: number[];
+  catalogs: Catalogs;
+  onLinked: () => void;
+}) {
+  const t = useT();
+  return (
+    <LinkForm
+      title={t("connect.targetAnalysis.title")}
+      hint={t("connect.targetAnalysis.hint")}
+      submitLabel={t("connect.targetAnalysis.submit")}
+      options={catalogs.institutionAnalyses.filter(a => !linked.includes(a.id)).map(a => ({
+        value: String(a.id),
+        label: [a.public_name || catalogs.analysisTypes.find(type => type.id === a.analysis_type_id)?.name || String(a.id),
+          catalogs.institutions.find(i => i.id === a.institution_id)?.name].filter(Boolean).join(" — "),
+      }))}
+      optionLabel={t("search.analysis")}
+      optionPlaceholder={t("manage.pick.type")}
+      emptyMessage={t("connect.targetAnalysis.empty")}
+      onSubmit={id => api.linkTarget(Number(id), {microorganism_id: organismId}).then(() => t("connect.organism.done"))}
+      onChanged={onLinked}
+    />
   );
 }
 

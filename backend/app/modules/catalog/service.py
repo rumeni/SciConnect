@@ -503,7 +503,7 @@ def _remember_instrument(db: Session, unit: InstitutionInstrument) -> None:
     db.execute(
         select(InstrumentType.id).where(
             InstrumentType.id == unit.instrument_type_id
-        ).with_for_update()
+        ).with_for_update(key_share=True)
     )
     manufacturer, model = unit.manufacturer or "", unit.model or ""
     entries = db.scalars(

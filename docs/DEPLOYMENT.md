@@ -237,3 +237,13 @@ praznoj staging bazi, ne na produkciji.
   promenio. Ako više ljudi uređuje katalog, sledeći korak je pravi login sistem.
 - **`www` zahteva CNAME zapis.** Bez njega glavni sajt i dalje radi, ali Caddy
   u logu stalno ponavlja pokušaj da dobije sertifikat za `www`.
+
+
+### Prelazak sa demo na stvarne podatke
+
+Ne pokretati na produkciji bez proverenog backupa i odobrenja vlasnika podataka.
+Proveriti da je APP_SEED_ON_STARTUP=false, zaustaviti unos podataka tokom održavanja,
+zatim u API okruženju pokrenuti `python -m app.seed --clear-only --confirm-clear`.
+Komanda briše **ceo katalog**, uključujući stvarne zapise i veze, ako postoje;
+nije selektivno brisanje demo zapisa. Proveriti praznu bazu pre ponovnog otvaranja unosa.
+Ne koristiti `--reset`, jer ponovo generiše demo podatke.
