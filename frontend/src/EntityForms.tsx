@@ -463,7 +463,7 @@ export function ResearcherForm({
   const [expertise, setExpertise] = useState(text(initial?.expertise));
   const [keywords, setKeywords] = useState<string[]>(initial?.keywords ?? []);
   const [keyword, setKeyword] = useState("");
-  const keywordOptions = [...new Map(catalogs.researchers.flatMap(r => r.keywords ?? []).map(k => [k.toLowerCase(), k])).values()];
+  const keywordOptions = [...new Map([...(catalogs.researcherKeywords ?? []), ...catalogs.researchers.flatMap(r => r.keywords ?? [])].map(k => [k.toLowerCase(), k] as const)).values()];
   const addKeyword = () => {
     const value = keyword.trim();
     if (value && keywords.length < 10 && !keywords.some(k => k.toLowerCase() === value.toLowerCase())) {

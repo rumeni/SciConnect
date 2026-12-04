@@ -1045,7 +1045,9 @@ def main(argv: list[str] | None = None) -> None:
         description="Fill the catalogue with demo data or selectively remove demo institutions.",
     )
     parser.add_argument("--reset", action="store_true", help="Reset disposable local catalogues.")
-    parser.add_argument("--demo-only", action="store_true", help="Remove unchanged seed institutions.")
+    parser.add_argument(
+        "--demo-only", action="store_true", help="Remove unchanged seed institutions."
+    )
     parser.add_argument("--dry-run", action="store_true", help="Preview cleanup without writes.")
     parser.add_argument("--backup-verified", action="store_true", help="Confirm a verified backup.")
     args = parser.parse_args(argv)

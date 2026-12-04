@@ -166,6 +166,12 @@ class FilterOptions(BaseModel):
     cities: list[str] = []
 
 
+class InstrumentCatalogItem(ORMModel):
+    manufacturer: str
+    instrument_type_id: int
+    model: str
+
+
 class CatalogItem(ORMModel):
     id: int
     name: str

@@ -164,7 +164,8 @@ export const api = {
     request<AdminInstitution[]>("/api/v1/admin/catalog/institutions", {
       headers: adminHeaders(),
     }),
-  instrumentCatalog: () => request<NonNullable<Catalogs["instrumentCatalog"]>>("/api/v1/catalog/instrument-catalog"),
+  instrumentCatalog: () => request<NonNullable<Catalogs["instrumentCatalog"]>>("/api/v1/catalog/instrument-catalog", { headers: adminHeaders() }),
+  researcherKeywords: () => request<string[]>("/api/v1/admin/catalog/researcher-keywords", { headers: adminHeaders() }),
   instrumentTypes: () => request<CatalogItem[]>("/api/v1/catalog/instrument-types"),
   analysisTypes: () => request<CatalogItem[]>("/api/v1/catalog/analysis-types"),
   microorganisms: () => request<Microorganism[]>("/api/v1/catalog/microorganisms"),
@@ -265,6 +266,7 @@ export async function loadCatalogs(includeHidden = false): Promise<Catalogs> {
     institutionInstruments,
     institutionAnalyses,
     instrumentCatalog,
+    researcherKeywords,
   ] = await Promise.all([
     includeHidden ? api.adminInstitutions() : api.institutions(),
     api.instrumentTypes(),
@@ -274,6 +276,7 @@ export async function loadCatalogs(includeHidden = false): Promise<Catalogs> {
     api.institutionInstruments(),
     api.institutionAnalyses(),
     includeHidden ? api.instrumentCatalog() : Promise.resolve([]),
+    includeHidden ? api.researcherKeywords() : Promise.resolve([]),
   ]);
   return {
     institutions,
@@ -284,5 +287,6 @@ export async function loadCatalogs(includeHidden = false): Promise<Catalogs> {
     institutionInstruments,
     institutionAnalyses,
     instrumentCatalog,
+    researcherKeywords,
   };
 }

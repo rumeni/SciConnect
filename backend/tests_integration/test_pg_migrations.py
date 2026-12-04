@@ -92,3 +92,38 @@ def test_every_revision_applies_one_step_at_a_time(scratch_url: URL) -> None:
             assert _current(engine) == revision
     finally:
         engine.dispose()
+
+
+def test_feedback_migration_preserves_existing_records(scratch_url: URL) -> None:
+    upgrade(scratch_url, "20261202_06")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as db:
+            institution = db.execute(text("""
+                INSERT INTO institutions (name, slug, city, country, status)
+                VALUES ('Existing', 'existing', 'Nis', 'Serbia', 'active') RETURNING id
+            """)).scalar_one()
+            kind = db.execute(text("""
+                INSERT INTO instrument_types (name) VALUES ('PCR') RETURNING id
+            """)).scalar_one()
+            db.execute(text("""
+                INSERT INTO researchers (institution_id, full_name, status)
+                VALUES (:id, 'Existing researcher', 'active')
+            """), {"id": institution})
+            db.execute(text("""
+                INSERT INTO institution_instruments
+                    (institution_id, instrument_type_id, manufacturer, model, status)
+                VALUES (:id, :kind, 'Bio-Rad', 'CFX96', 'operational')
+            """), {"id": institution, "kind": kind})
+        upgrade(scratch_url)
+        with engine.connect() as db:
+            assert db.execute(text("SELECT keywords FROM researchers")).scalar_one() == []
+            assert db.execute(text("SELECT manufacturer, model FROM instrument_catalog_entries"
+                                   )).one() == ("Bio-Rad", "CFX96")
+            assert db.execute(text("SELECT count(*) FROM institutions")).scalar_one() == 1
+        downgrade(scratch_url, "20261202_06")
+        with engine.connect() as db:
+            assert db.execute(text("SELECT count(*) FROM researchers")).scalar_one() == 1
+            assert db.execute(text("SELECT count(*) FROM institution_instruments")).scalar_one() == 1
+    finally:
+        engine.dispose()

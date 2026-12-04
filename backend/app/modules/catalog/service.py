@@ -482,7 +482,8 @@ def _check_instrument_duplicate(
     # Serialize inventory writes for this institution on PostgreSQL; two
     # concurrent requests cannot both pass the duplicate check.
     db.execute(
-        select(Institution.id).where(Institution.id == institution_id).with_for_update(key_share=True)
+        select(Institution.id).where(Institution.id == institution_id)
+        .with_for_update(key_share=True)
     )
     if not any(_instrument_key(v) for v in (manufacturer, model, display_name)):
         return

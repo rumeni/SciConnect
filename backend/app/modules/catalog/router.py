@@ -49,6 +49,7 @@ from app.modules.catalog.schemas import (
     InstitutionMapPoint,
     InstitutionSummary,
     InstitutionUpdate,
+    InstrumentCatalogItem,
     InstrumentDetailView,
     InstrumentTypeDetailView,
     LinkAck,
@@ -226,17 +227,31 @@ def geocode(
     )
 
 
-@router.get("/catalog/instrument-catalog")
-def list_instrument_catalog(db: DbSession) -> list[dict[str, str | int]]:
+@router.get("/catalog/instrument-catalog", response_model=list[InstrumentCatalogItem])
+def list_instrument_catalog(db: DbSession, guest: Guest) -> list[InstrumentCatalogEntry]:
+    if guest:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Admin key required")
     entries = db.scalars(select(InstrumentCatalogEntry).order_by(
         InstrumentCatalogEntry.manufacturer, InstrumentCatalogEntry.instrument_type_id,
         InstrumentCatalogEntry.model,
     ))
-    return [
-        {"manufacturer": row.manufacturer, "instrument_type_id": row.instrument_type_id,
-         "model": row.model}
-        for row in entries
-    ]
+    unique = {}
+    for row in entries:
+        key = (row.manufacturer.strip().casefold(), row.instrument_type_id,
+               row.model.strip().casefold())
+        unique.setdefault(key, row)
+    return list(unique.values())
+
+
+@router.get("/admin/catalog/researcher-keywords", response_model=list[str])
+def list_researcher_keywords(db: DbSession, guest: Guest) -> list[str]:
+    if guest:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Admin key required")
+    unique = {}
+    for keywords in db.scalars(select(Researcher.keywords)):
+        for keyword in keywords:
+            unique.setdefault(keyword.casefold(), keyword)
+    return sorted(unique.values(), key=str.casefold)
 
 
 @router.get("/catalog/instrument-types", response_model=list[CatalogItem])
