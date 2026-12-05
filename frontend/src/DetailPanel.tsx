@@ -125,7 +125,11 @@ export function DetailPanel({
   const [notice, setNotice] = useState<Notice | null>(null);
   // Bumped after a removal so the panel shows the record as it now stands.
   const [version, setVersion] = useState(0);
+  // Sequence of request starts, not completions: a response started before a
+  // write cannot authoritatively reconcile that write, even if it finishes later.
+  const detailRequest = useRef(0);
   const [detailRevision, setDetailRevision] = useState(0);
+  const latestDetailRequest = () => detailRequest.current;
   const panel = useRef<HTMLElement>(null);
   // Something was typed into the open form and not saved yet.
   const dirty = useRef(false);
@@ -154,13 +158,14 @@ export function DetailPanel({
   useEffect(() => {
     if (!current) return;
     let active = true;
+    const requestId = ++detailRequest.current;
     setError("");
     api
       .detail(current)
       .then((result) => {
         if (active) {
           setDetail(result);
-          setDetailRevision(previous => previous + 1);
+          setDetailRevision(requestId);
         }
       })
       .catch((reason: unknown) => {
@@ -507,7 +512,7 @@ export function DetailPanel({
 
             {canEdit && shown.kind === "microorganism" && (
               <MicroorganismLinks key={shown.data.id} organismId={shown.data.id}
-                linked={shown.data.analyses.map(a => a.id)} catalogs={catalogs} onLinked={reload} detailRevision={detailRevision} />
+                linked={shown.data.analyses.map(a => a.id)} catalogs={catalogs} onLinked={reload} detailRevision={detailRevision} latestDetailRequest={latestDetailRequest} />
             )}
             {canEdit && shown.kind === "analysis" && (
               <section className="detail-section">
@@ -525,6 +530,7 @@ export function DetailPanel({
                   catalogs={catalogs}
                   onLinked={reload}
                   detailRevision={detailRevision}
+                  latestDetailRequest={latestDetailRequest}
                 />
               </section>
             )}
