@@ -1116,9 +1116,11 @@ def cleanup_demo(
         surviving_analyses = list(db.scalars(select(InstitutionAnalysis).where(
             InstitutionAnalysis.institution_id.not_in(matched_ids)
         )))
-        obsolete_ids = {entry.id for entry in obsolete}
+        obsolete_ids = {(entry.instrument_type_id, entry.manufacturer, entry.model)
+                        for entry in obsolete}
         used_types = {unit.instrument_type_id for unit in surviving_units} | {
-            entry.instrument_type_id for entry, _ in catalog_rows if entry.id not in obsolete_ids
+            entry.instrument_type_id for entry, _ in catalog_rows
+            if (entry.instrument_type_id, entry.manufacturer, entry.model) not in obsolete_ids
         }
         used_analyses = {analysis.analysis_type_id for analysis in surviving_analyses}
         surviving_analysis_ids = {analysis.id for analysis in surviving_analyses}
