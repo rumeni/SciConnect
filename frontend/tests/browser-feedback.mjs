@@ -110,7 +110,9 @@ try {
     const analysisName = "Browser offering " + lang + " " + runId;
     const organismName = "Browser organism " + lang + " " + runId;
     const researcherName = "Browser researcher " + lang + " " + runId;
-    const orcid = fixtureOrcid();
+    const usedOrcids = new Set((await api("/catalog/researchers")).map(row => row.orcid));
+    let orcid;
+    do { orcid = fixtureOrcid(); } while (usedOrcids.has(orcid));
     const button = (scope, name) => scope.getByRole("button", { name, exact: true });
     const undoFor = name => dialog.getByRole("button", { name: t.undo + ": " + name, exact: true });
     const anyUndo = () => dialog.getByRole("button", { name: new RegExp("^" + t.undo + ": ") });
@@ -319,6 +321,7 @@ try {
     await linkForm.getByRole("option").filter({ hasText: "Real-Time PCR System" }).click();
     assert.equal(await unnamedPicker.inputValue(), t.compactType);
     await button(linkForm, t.linkInstrument).click();
+    await dialog.locator(".link-row").filter({ hasText: "Real-Time PCR System" }).waitFor();
     await undoFor(t.compactType).click();
     await dialog.locator(".link-row").filter({ hasText: "Real-Time PCR System" }).waitFor({ state: "hidden" });
 
