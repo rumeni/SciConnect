@@ -1,3 +1,4 @@
+import { instrumentModelLabel } from "./instrumentReference";
 import { orcidHref } from "./orcid";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
@@ -759,7 +760,7 @@ const instrumentItem = (item: InstrumentRef, remove?: Removal): LinkItem => ({
   ref: { kind: "instrument", id: item.id },
   label: instrumentLabel(item),
   
-  note: [item.manufacturer, item.model].filter(Boolean).join(" ") || item.status,
+  note: instrumentModelLabel(item.manufacturer, item.model) || item.status,
   remove,
 });
 
