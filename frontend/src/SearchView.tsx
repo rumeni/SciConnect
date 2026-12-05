@@ -8,7 +8,8 @@ import {
   useState,
 } from "react";
 import { Highlight, suggest, type Choice } from "./choices";
-import { useT, type MessageKey, type Translate } from "./i18n";
+import { getLang, useT, type MessageKey, type Translate } from "./i18n";
+import { referenceTypeLabel } from "./instrumentReference";
 import type {
   EntityRef,
   CapabilityResult,
@@ -102,7 +103,7 @@ export function SearchView({
           value={filters.instrument_type_ids}
           onChange={(value) => onFilterChange("instrument_type_ids", value)}
           onOpen={onOpen}
-          options={options.instrument_types}
+          options={options.instrument_types.map(item => ({ ...item, label: referenceTypeLabel(item.label, getLang()) }))}
         />
         <FilterSelect
           label={t("search.analysis")}
