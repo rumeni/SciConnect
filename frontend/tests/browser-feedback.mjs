@@ -328,20 +328,30 @@ try {
     const switchLanguage = code => page.locator('.lang-switch button[lang="' + code + '"]')
       .evaluate(button => button.click());
     const unnamedLinkURL = "**/api/v1/institution-analyses/" + offering.id + "/instruments";
-    let releaseUnnamed;
+    let releaseUnnamed, capturedUnnamed;
     const unnamedGate = new Promise(resolve => { releaseUnnamed = resolve; });
+    const unnamedCaptured = new Promise(resolve => { capturedUnnamed = resolve; });
     await page.route(unnamedLinkURL, async route => {
-      if (route.request().method() === "POST") await unnamedGate;
+      if (route.request().method() === "POST") {
+        capturedUnnamed();
+        await unnamedGate;
+      }
       await route.continue();
     });
     try {
-      const submitted = page.waitForRequest(request =>
-        request.method() === "POST" && new URL(request.url()).pathname.endsWith(
-          "/institution-analyses/" + offering.id + "/instruments"));
       await button(linkForm, t.linkInstrument).click();
-      await submitted;
+      let timer;
+      try {
+        await Promise.race([unnamedCaptured, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Unnamed POST not intercepted")), 10000);
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
       await switchLanguage(otherLang);
-      await button(dialog, other.linkInstrument).waitFor();
+      // The submit button reads "Saving..." while the POST is pending.
+      // Observe the translated field instead of waiting for the idle button.
+      await linkForm.getByRole("combobox", { name: other.instrument, exact: true }).waitFor();
       releaseUnnamed();
       await dialog.getByText(other.instrumentLinked, { exact: true }).waitFor();
       await button(dialog, other.undo + ": " + other.compactType).waitFor();
@@ -353,7 +363,7 @@ try {
       await dialog.locator(".link-row").filter({ hasText: "Real-Time PCR System" }).waitFor({ state: "hidden" });
     } finally {
       releaseUnnamed();
-      await page.unroute(unnamedLinkURL);
+      await page.unrouteAll({ behavior: "wait" });
     }
 
     // Hold a GET snapshot taken after A but before B; allow it to finish
