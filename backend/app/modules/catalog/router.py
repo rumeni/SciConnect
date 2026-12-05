@@ -16,6 +16,9 @@ from app.modules.catalog.models import (
     AnalysisType,
     Institution,
     InstitutionAnalysis,
+    InstitutionAnalysisInstrument,
+    InstitutionAnalysisResearcher,
+    InstitutionAnalysisTarget,
     InstitutionInstrument,
     InstrumentCatalogEntry,
     InstrumentType,
@@ -440,13 +443,14 @@ def create_institution_analysis(
 def link_instrument(
     db: DbSession, analysis_id: int, payload: AnalysisInstrumentLinkCreate
 ) -> LinkAck:
-    _commit(
+    generation = _commit(
         db,
         lambda: service.add_analysis_instrument(
             db, analysis_id, payload.institution_instrument_id, payload.usage
-        ),
+        ).generation,
     )
     return LinkAck(
+        generation=generation,
         institution_analysis_id=analysis_id,
         linked_id=payload.institution_instrument_id,
         detail=f"Instrument linked as {payload.usage}",
@@ -459,8 +463,9 @@ def link_instrument(
     status_code=status.HTTP_201_CREATED,
 )
 def link_target(db: DbSession, analysis_id: int, payload: AnalysisTargetLinkCreate) -> LinkAck:
-    _commit(db, lambda: service.add_analysis_target(db, analysis_id, payload.microorganism_id))
+    generation = _commit(db, lambda: service.add_analysis_target(db, analysis_id, payload.microorganism_id).generation)
     return LinkAck(
+        generation=generation,
         institution_analysis_id=analysis_id,
         linked_id=payload.microorganism_id,
         detail="Target organism linked",
@@ -475,13 +480,14 @@ def link_target(db: DbSession, analysis_id: int, payload: AnalysisTargetLinkCrea
 def link_researcher(
     db: DbSession, analysis_id: int, payload: AnalysisResearcherLinkCreate
 ) -> LinkAck:
-    _commit(
+    generation = _commit(
         db,
         lambda: service.add_analysis_researcher(
             db, analysis_id, payload.researcher_id, payload.role
-        ),
+        ).generation,
     )
     return LinkAck(
+        generation=generation,
         institution_analysis_id=analysis_id,
         linked_id=payload.researcher_id,
         detail=f"Researcher linked as {payload.role}",
@@ -557,9 +563,16 @@ def _deleted(kind: str, record_id: int, label: str, also: dict[str, int]) -> Del
 
 @router.delete("/institution-analyses/{analysis_id}/instruments/{instrument_id}")
 def unlink_instrument(
-    db: DbSession, analysis_id: int, instrument_id: int
+    db: DbSession, analysis_id: int, instrument_id: int,
+    generation: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
 ) -> DisconnectAck:
-    _commit(db, lambda: service.remove_analysis_instrument(db, analysis_id, instrument_id))
+    if generation is None:
+        _commit(db, lambda: service.remove_analysis_instrument(db, analysis_id, instrument_id))
+    else:
+        _commit(db, lambda: service.undo_relationship(
+            db, InstitutionAnalysisInstrument, analysis_id,
+            InstitutionAnalysisInstrument.institution_instrument_id, instrument_id, generation,
+        ))
     return DisconnectAck(
         institution_analysis_id=analysis_id,
         unlinked_id=instrument_id,
@@ -569,9 +582,16 @@ def unlink_instrument(
 
 @router.delete("/institution-analyses/{analysis_id}/targets/{microorganism_id}")
 def unlink_target(
-    db: DbSession, analysis_id: int, microorganism_id: int
+    db: DbSession, analysis_id: int, microorganism_id: int,
+    generation: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
 ) -> DisconnectAck:
-    _commit(db, lambda: service.remove_analysis_target(db, analysis_id, microorganism_id))
+    if generation is None:
+        _commit(db, lambda: service.remove_analysis_target(db, analysis_id, microorganism_id))
+    else:
+        _commit(db, lambda: service.undo_relationship(
+            db, InstitutionAnalysisTarget, analysis_id,
+            InstitutionAnalysisTarget.microorganism_id, microorganism_id, generation,
+        ))
     return DisconnectAck(
         institution_analysis_id=analysis_id,
         unlinked_id=microorganism_id,
@@ -581,9 +601,16 @@ def unlink_target(
 
 @router.delete("/institution-analyses/{analysis_id}/researchers/{researcher_id}")
 def unlink_researcher(
-    db: DbSession, analysis_id: int, researcher_id: int
+    db: DbSession, analysis_id: int, researcher_id: int,
+    generation: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
 ) -> DisconnectAck:
-    _commit(db, lambda: service.remove_analysis_researcher(db, analysis_id, researcher_id))
+    if generation is None:
+        _commit(db, lambda: service.remove_analysis_researcher(db, analysis_id, researcher_id))
+    else:
+        _commit(db, lambda: service.undo_relationship(
+            db, InstitutionAnalysisResearcher, analysis_id,
+            InstitutionAnalysisResearcher.researcher_id, researcher_id, generation,
+        ))
     return DisconnectAck(
         institution_analysis_id=analysis_id,
         unlinked_id=researcher_id,
