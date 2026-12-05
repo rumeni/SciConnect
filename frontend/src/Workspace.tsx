@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, loadCatalogs } from "./api";
-import { useT } from "./i18n";
+import { getLang, useT } from "./i18n";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { Brand } from "./Logo";
 import { DetailPanel } from "./DetailPanel";
@@ -12,7 +12,6 @@ import { mergeSearchPage, nextPageQuery } from "./searchPagination";
 import type { Role } from "./session";
 import { emptyFilters, SearchView, type Filters } from "./SearchView";
 import { referenceTypeLabel } from "./instrumentReference";
-import { getLang } from "./i18n";
 import {
   forgetLocation,
   hasBeenAsked,
