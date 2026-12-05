@@ -343,3 +343,9 @@ export function referenceTypeName(name: string, lang: "sr" | "en"): string {
     [item.name, item.sr, ...item.aliases].some(candidate => normalized(candidate) === normalized(name)));
   return ref ? (lang === "sr" ? ref.sr : ref.name) : name;
 }
+
+/** A new name must not silently create another ID for a known reference alias. */
+export function matchingInstrumentType<T extends { name: string }>(name: string, existing: T[]): T | undefined {
+  const canonical = normalized(referenceTypeName(name, "en"));
+  return existing.find(item => normalized(referenceTypeName(item.name, "en")) === canonical);
+}
