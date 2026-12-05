@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceInstrumentTypes, referenceTypeLabel, instrumentModelLabel } from "./instrumentReference";
+import { suggest } from "./choices";
+import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceInstrumentTypes, referenceTypeLabel, referenceTypeName, instrumentModelLabel } from "./instrumentReference";
 
 describe("curated instrument references", () => {
   it("contains the complete catalog independent of stored inventory", () => {
@@ -42,4 +43,16 @@ it("keeps stored reference types searchable in both languages including aliases"
 it("does not repeat a model's manufacturer prefix", () => {
   expect(instrumentModelLabel("Bio-Rad", "Bio-Rad T100")).toBe("Bio-Rad T100");
   expect(instrumentModelLabel("Bio-Rad", "T100")).toBe("Bio-Rad T100");
+});
+
+
+it("displays a short localized selection without losing bilingual search aliases", () => {
+  const name = "Real-Time PCR System";
+  const label = referenceTypeLabel(name, "en");
+  const option = { id: 42, label, selectedLabel: referenceTypeName(name, "en") };
+  expect(option.selectedLabel).toBe("Real-time PCR instrument");
+  expect(referenceTypeName(name, "sr")).toBe("Aparat za PCR u realnom vremenu (real-time PCR)");
+  expect(suggest([option], "realnom vremenu")).toEqual([option]);
+  expect(suggest([option], "Real-Time PCR System")).toEqual([option]);
+  expect(referenceTypeName("Custom instrument", "sr")).toBe("Custom instrument");
 });
