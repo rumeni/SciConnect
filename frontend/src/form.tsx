@@ -135,6 +135,7 @@ export function CreateForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || disabled) return;
     setBusy(true);
     setStatus(null);
     try {
