@@ -7,6 +7,7 @@
  */
 import { KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useT } from "./i18n";
+import { FieldLabel } from "./form";
 
 /** Lower-cases and strips diacritics, so "sabac" finds "Šabac". */
 export function fold(text: string): string {
@@ -110,7 +111,9 @@ export function SearchSelect({
         ? t("choice.pickFromList")
         : required && empty && !value
           ? t("choice.noneToPick")
-          : "",
+          : required && !value
+            ? t("common.requiredField")
+            : "",
     );
   }, [text, value, required, empty, t]);
 
@@ -163,7 +166,7 @@ export function SearchSelect({
 
   return (
     <label className="combo">
-      <span>{label}</span>
+      <FieldLabel label={label} required={required} />
       <div className="combo-field">
         <input
           ref={field}
