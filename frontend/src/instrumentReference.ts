@@ -305,7 +305,7 @@ export const referenceInstrumentTypes: {name: string; sr: string; aliases: strin
   }
 ];
 
-const normalized = (value: string) => value.trim().toLocaleLowerCase();
+const normalized = (value: string) => value.trim().normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase();
 
 export function mergeSuggestions(values: string[], reference: string[]): string[] {
   return [...new Map([...values, ...reference].map(v => v.trim()).filter(Boolean)
@@ -316,4 +316,13 @@ export function missingReferenceTypes(existing: {name: string}[]) {
   const names = new Set(existing.map(item => normalized(item.name)));
   return referenceInstrumentTypes.filter(item =>
     ![item.name, item.sr, ...item.aliases].some(name => names.has(normalized(name))));
+}
+
+/** Keep stored IDs and names intact; enrich picker labels with both languages and aliases. */
+export function referenceTypeLabel(name: string, lang: "sr" | "en"): string {
+  const ref = referenceInstrumentTypes.find(item =>
+    [item.name, item.sr, ...item.aliases].some(candidate => normalized(candidate) === normalized(name)));
+  if (!ref) return name;
+  const labels = lang === "sr" ? [ref.sr, ref.name] : [ref.name, ref.sr];
+  return [...new Map([...labels, name, ...ref.aliases].map(label => [normalized(label), label])).values()].join(" — ");
 }
