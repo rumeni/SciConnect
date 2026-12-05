@@ -277,8 +277,18 @@ try {
 
     // Hold a GET snapshot taken after A but before B; allow it to finish
     // while B's POST is pending. The old GET must not erase B's undo token.
-    const detailURL = base + "/catalog/institution-analyses/" + offering.id;
-    const linksURL = base + "/institution-analyses/" + offering.id + "/instruments";
+    const detailURL = "**/api/v1/catalog/institution-analyses/" + offering.id;
+    const linksURL = "**/api/v1/institution-analyses/" + offering.id + "/instruments";
+    const waitForCapture = async (capture, description) => {
+      let timer;
+      try {
+        await Promise.race([capture, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(description + " not intercepted within 10 seconds")), 10000);
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     let releaseOld, releasePost, oldReady, postReady;
     const oldGate = new Promise(resolve => { releaseOld = resolve; });
     const postGate = new Promise(resolve => { releasePost = resolve; });
@@ -305,10 +315,10 @@ try {
       await choose(linkForm, t.instrument, extraNames[0]);
       await button(linkForm, t.linkInstrument).click();
       await undoFor(extraNames[0]).waitFor();
-      await oldCaptured;
+      await waitForCapture(oldCaptured, "Detail GET");
       await choose(linkForm, t.instrument, extraNames[1]);
       await button(linkForm, t.linkInstrument).click();
-      await postCaptured;
+      await waitForCapture(postCaptured, "Link POST");
       releaseOld();
       await dialog.locator(".link-row").filter({ hasText: extraNames[0] }).waitFor();
       releasePost();
