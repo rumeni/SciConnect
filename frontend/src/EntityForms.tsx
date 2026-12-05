@@ -11,7 +11,7 @@ import { institutionOptionLabel } from "./adminCatalog";
 import { SearchSelect } from "./choices";
 import { CreateForm, FieldLabel, Input, Select } from "./form";
 import { getLang, useT, type MessageKey, type Translate } from "./i18n";
-import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceTypeLabel } from "./instrumentReference";
+import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceTypeLabel, referenceTypeName } from "./instrumentReference";
 import { PinMap } from "./LocationMap";
 import type { Catalogs, CatalogItem, EntityRef, InstitutionDetailView } from "./types";
 
@@ -821,10 +821,11 @@ function TypeSelect({
         }}
         placeholder={t("manage.pick.type")}
         options={[
-          ...offered.map((item) => ({ id: String(item.id), label: referenceTypes ? referenceTypeLabel(item.name, getLang()) : item.name })),
+          ...offered.map((item) => ({ id: String(item.id), label: referenceTypes ? referenceTypeLabel(item.name, getLang()) : item.name, selectedLabel: referenceTypes ? referenceTypeName(item.name, getLang()) : item.name })),
           ...references.map(item => ({
             id: "reference:" + item.name,
             label: referenceTypeLabel(item.name, getLang()),
+            selectedLabel: referenceTypeName(item.name, getLang()),
           })),
         ]}
         required
@@ -884,7 +885,7 @@ export function AnalysisLinks({
 }) {
   const t = useT();
   const typeName = (id: number) =>
-    catalogs.instrumentTypes.find((item) => item.id === id)?.name ?? "";
+    referenceTypeLabel(catalogs.instrumentTypes.find((item) => item.id === id)?.name ?? "", getLang());
   const instruments = catalogs.institutionInstruments.filter(
     (item) => item.institution_id === institutionId && !linked.instruments.includes(item.id),
   );
@@ -902,6 +903,7 @@ export function AnalysisLinks({
         options={instruments.map((item) => ({
           value: String(item.id),
           label: item.display_name || typeName(item.instrument_type_id),
+          selectedLabel: item.display_name || referenceTypeName(catalogs.instrumentTypes.find(type => type.id === item.instrument_type_id)?.name ?? "", getLang()),
         }))}
         optionLabel={t("search.instrument")}
         optionPlaceholder={t("manage.pick.instrument")}
@@ -1021,7 +1023,7 @@ function LinkForm({
   title: string;
   hint: string;
   submitLabel: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; selectedLabel?: string }[];
   optionLabel: string;
   optionPlaceholder: string;
   emptyMessage: string;
@@ -1112,7 +1114,7 @@ function LinkForm({
           // snapshot from that request or earlier may predate this mutation.
           setLastLinked({
             id: selected,
-            label: available.find(item => item.value === selected)?.label ?? selected,
+            label: available.find(item => item.value === selected)?.selectedLabel ?? available.find(item => item.value === selected)?.label ?? selected,
             generation: confirmation.generation,
             revision: latestDetailRequest(),
           });
@@ -1130,7 +1132,7 @@ function LinkForm({
         value={selected}
         onChange={setSelected}
         placeholder={optionPlaceholder}
-        options={available.map((item) => ({ id: item.value, label: item.label }))}
+        options={available.map((item) => ({ id: item.value, label: item.label, selectedLabel: item.selectedLabel }))}
         required
       />
       {roles && (
