@@ -32,6 +32,7 @@ export function Select({
     <label>
       <FieldLabel label={label} required={required} />
       <select
+        aria-label={label}
         value={value}
         required={required}
         disabled={disabled}
@@ -82,6 +83,7 @@ export function Input({
     <label>
       <FieldLabel label={label} required={required} />
       <input
+        aria-label={label}
         list={suggestions ? listId : undefined}
         type={type}
         value={value}
