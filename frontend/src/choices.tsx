@@ -172,6 +172,7 @@ export function SearchSelect({
           ref={field}
           type="text"
           role="combobox"
+          aria-label={label}
           aria-expanded={showList}
           aria-controls={listId}
           aria-autocomplete="list"
