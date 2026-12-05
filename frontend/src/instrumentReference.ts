@@ -336,3 +336,10 @@ export function instrumentModelLabel(manufacturer?: string | null, model?: strin
   const full = normalized(name);
   return full === prefix || full.startsWith(prefix + " ") ? name : brand + " " + name;
 }
+
+/** Compact selected value; the full bilingual label remains available for searching. */
+export function referenceTypeName(name: string, lang: "sr" | "en"): string {
+  const ref = referenceInstrumentTypes.find(item =>
+    [item.name, item.sr, ...item.aliases].some(candidate => normalized(candidate) === normalized(name)));
+  return ref ? (lang === "sr" ? ref.sr : ref.name) : name;
+}
