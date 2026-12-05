@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { suggest } from "./choices";
-import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceInstrumentTypes, referenceTypeLabel, referenceTypeName, instrumentModelLabel } from "./instrumentReference";
+import { matchingInstrumentType, mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceInstrumentTypes, referenceTypeLabel, referenceTypeName, instrumentModelLabel } from "./instrumentReference";
 
 describe("curated instrument references", () => {
   it("contains the complete catalog independent of stored inventory", () => {
@@ -55,4 +55,13 @@ it("displays a short localized selection without losing bilingual search aliases
   expect(suggest([option], "realnom vremenu")).toEqual([option]);
   expect(suggest([option], "Real-Time PCR System")).toEqual([option]);
   expect(referenceTypeName("Custom instrument", "sr")).toBe("Custom instrument");
+});
+
+
+it("recognizes aliases and spelling variants of a stored instrument type before creating a duplicate", () => {
+  const stored = [{ id: 42, name: "Real-Time PCR System" }, { id: 43, name: "Custom instrument" }];
+  expect(matchingInstrumentType("Aparat za PCR u realnom vremenu (real-time PCR)", stored)?.id).toBe(42);
+  expect(matchingInstrumentType(" Real-time PCR instrument ", stored)?.id).toBe(42);
+  expect(matchingInstrumentType("custom INSTRUMENT", stored)?.id).toBe(43);
+  expect(matchingInstrumentType("Digital PCR instrument", stored)).toBeUndefined();
 });
