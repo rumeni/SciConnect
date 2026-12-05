@@ -280,3 +280,27 @@ referentnog tipa otvara postojeći obrazac za dodavanje tipa, uz eksplicitnu
 potvrdu administratora. Svi modeli su dostupni nezavisno od proizvođača/tipa.
 Ova lista ostaje dostupna i nakon čišćenja demo podataka. Pre čišćenja koristiti
 postojeći dry-run i proverenu rezervnu kopiju; izmene ne pokreću čišćenje.
+
+
+Ako postoje stvarni zapisi, postoji i opcioni režim `--unused-reference-data`:
+
+```sh
+python -m app.seed --demo-only --unused-reference-data --dry-run
+# Tek nakon pregleda kandidata i verifikacije rezervne kopije:
+python -m app.seed --demo-only --unused-reference-data --backup-verified
+```
+
+Ovaj režim zadržava referentne zapise koje koriste preostale ustanove, analize
+ili kataloški predlozi. Kandidati moraju odgovarati originalnim seed vrednostima
+(naziv i opis, odnosno naučni i uobičajeni naziv). Izmenjene i nove vrednosti
+ostaju. Zbog nedostatka istorijskog porekla, identičan ručno unet nekorišćen
+zapis ne može se automatski razlikovati od seed zapisa: operator mora pregledati
+listu kandidata i odustati ako je poreklo nejasno. Ne kombinovati režim sa
+`--include-reference-data`. Kao i ranije, produkcijski backup, isključeno
+automatsko seedovanje i eksplicitna potvrda ciljne baze su obavezni.
+
+Revizija `20261205_10` dodaje nullable generaciju vezama; postojeće veze se ne
+menjaju. Novi Undo koristi uslovno brisanje samo konkretne generacije veze.
+Pri neslaganju API vraća 409 bez uklanjanja zamenske veze. Pre puštanja novog
+frontenda primeniti migraciju i novi API; stariji API ne vraća generaciju i
+frontend tada ne nudi Undo.
