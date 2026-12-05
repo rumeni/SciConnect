@@ -96,12 +96,17 @@ try {
     const researcherName = "Browser researcher " + lang;
     const orcid = lang === "sr" ? "0000-0002-1825-0097" : "0000-0001-5109-3700";
     const button = (scope, name) => scope.getByRole("button", { name, exact: true });
+    const undoFor = name => dialog.getByRole("button", { name: t.undo + ": " + name, exact: true });
+    const anyUndo = () => dialog.getByRole("button", { name: new RegExp("^" + t.undo + ": ") });
 
     await button(page, t.contribute).click();
     await page.locator(".create-card").filter({ hasText: t.createInstitution }).click();
     const nameInput = dialog.getByLabel(t.name, { exact: true });
     assert.equal(await nameInput.getAttribute("required"), "");
     assert.equal(await nameInput.locator("..").locator('[aria-hidden="true"]').textContent(), " *");
+    await button(dialog, t.createInstitution).click();
+    assert.equal(await nameInput.evaluate(el => el.validationMessage), t.required);
+    await nameInput.fill("   ");
     await button(dialog, t.createInstitution).click();
     assert.equal(await nameInput.evaluate(el => el.validationMessage), t.required);
     await nameInput.fill(inst);
@@ -159,7 +164,7 @@ try {
     await dialog.locator(".link-row").filter({ hasText: instrumentName }).waitFor();
     const offering = (await api("/catalog/institution-analyses")).find(row => row.public_name === analysisName);
     await dialog.getByText(t.instrumentLinked, { exact: true }).waitFor();
-    await button(dialog, t.undo).click();
+    await undoFor(instrumentName).click();
     await dialog.getByText(t.undone, { exact: true }).waitFor();
     await dialog.locator(".link-row").filter({ hasText: instrumentName }).waitFor({ state: "hidden" });
     await choose(linkForm, t.instrument, instrumentName);
@@ -169,7 +174,7 @@ try {
     await button(linkedRow, t.remove).click();
     await button(linkedRow, t.yesRemove).click();
     await linkedRow.waitFor({ state: "hidden" });
-    await button(dialog, t.undo).waitFor({ state: "hidden" });
+    await anyUndo().waitFor({ state: "hidden" });
     await choose(linkForm, t.instrument, instrumentName);
     await button(linkForm, t.linkInstrument).click();
     await linkedRow.waitFor();
@@ -193,7 +198,7 @@ try {
     await button(dialog, t.connectAnalysis).click();
     await dialog.locator(".link-row").filter({ hasText: analysisName }).waitFor();
     await dialog.getByText(t.analysisLinked, { exact: true }).waitFor();
-    await button(dialog, t.undo).click();
+    await undoFor(analysisName + " — " + inst).click();
     await dialog.getByText(t.undone, { exact: true }).waitFor();
     await dialog.locator(".link-row").filter({ hasText: analysisName }).waitFor({ state: "hidden" });
     await choose(dialog, t.analysis, analysisName);
@@ -242,15 +247,82 @@ try {
     await choose(targetForm, t.target, organismName);
     await button(targetForm, t.linkOrganism).click();
     await targetRow.waitFor();
-    await button(dialog, t.undo).click();
+    await undoFor(organismName).click();
     await targetRow.waitFor({ state: "hidden" });
     const researcherForm = dialog.locator("form.card-form").filter({ has: page.getByRole("button", { name: t.linkResearcher, exact: true }) });
     await choose(researcherForm, t.researcher, researcherName);
     await researcherForm.locator("select").selectOption("contact");
     await button(researcherForm, t.linkResearcher).click();
     await dialog.locator(".link-row").filter({ hasText: researcherName }).waitFor();
-    await button(dialog, t.undo).click();
+    await undoFor(researcherName).click();
     await dialog.locator(".link-row").filter({ hasText: researcherName }).waitFor({ state: "hidden" });
+    await close();
+    // Public facet uses only real catalog IDs but can find known type aliases
+    // in either language. Create a unit that makes the reference type available.
+    const referenceType = (await api("/catalog/instrument-types")).find(row => row.name === "Real-Time PCR System");
+    await api("/catalog/institution-instruments", "POST", {
+      institution_id: institution.id, instrument_type_id: referenceType.id, display_name: "Reference PCR " + lang,
+    });
+    const extraNames = ["Race device A " + lang, "Race device B " + lang];
+    const extra = [];
+    for (const name of extraNames) extra.push(await api("/catalog/institution-instruments", "POST", {
+      institution_id: institution.id, instrument_type_id: type.id, display_name: name,
+    }));
+    await page.reload();
+    const publicFacet = page.locator(".filters").getByRole("combobox", { name: t.instrument, exact: true });
+    await publicFacet.fill("realnom vremenu");
+    await page.locator(".filters").getByRole("option").filter({ hasText: "Real-Time PCR System" }).waitFor();
+    await publicFacet.press("Escape");
+    await openRecord(analysisName);
+
+    // Hold a GET snapshot taken after A but before B; allow it to finish
+    // while B's POST is pending. The old GET must not erase B's undo token.
+    const detailURL = base + "/catalog/institution-analyses/" + offering.id;
+    const linksURL = base + "/institution-analyses/" + offering.id + "/instruments";
+    let releaseOld, releasePost, oldReady, postReady;
+    const oldGate = new Promise(resolve => { releaseOld = resolve; });
+    const postGate = new Promise(resolve => { releasePost = resolve; });
+    const oldCaptured = new Promise(resolve => { oldReady = resolve; });
+    const postCaptured = new Promise(resolve => { postReady = resolve; });
+    let captured = false;
+    await page.route(detailURL, async route => {
+      if (captured || route.request().method() !== "GET") return route.continue();
+      captured = true;
+      const snapshot = await route.fetch();
+      oldReady();
+      await oldGate;
+      await route.fulfill({ response: snapshot });
+    });
+    await page.route(linksURL, async route => {
+      if (route.request().method() === "POST" &&
+          route.request().postDataJSON().institution_instrument_id === extra[1].id) {
+        postReady();
+        await postGate;
+      }
+      await route.continue();
+    });
+    try {
+      await choose(linkForm, t.instrument, extraNames[0]);
+      await button(linkForm, t.linkInstrument).click();
+      await undoFor(extraNames[0]).waitFor();
+      await oldCaptured;
+      await choose(linkForm, t.instrument, extraNames[1]);
+      await button(linkForm, t.linkInstrument).click();
+      await postCaptured;
+      releaseOld();
+      await dialog.locator(".link-row").filter({ hasText: extraNames[0] }).waitFor();
+      releasePost();
+      await dialog.locator(".link-row").filter({ hasText: extraNames[1] }).waitFor();
+      await dialog.getByText(t.instrumentLinked, { exact: true }).waitFor();
+      await undoFor(extraNames[1]).click();
+      await dialog.locator(".link-row").filter({ hasText: extraNames[1] }).waitFor({ state: "hidden" });
+      await dialog.locator(".link-row").filter({ hasText: extraNames[0] }).waitFor();
+    } finally {
+      releaseOld();
+      releasePost();
+      await page.unroute(detailURL);
+      await page.unroute(linksURL);
+    }
     await close();
     await context.close();
     console.log("Browser acceptance PASS:", lang);
