@@ -1,4 +1,4 @@
-import { instrumentModelLabel } from "./instrumentReference";
+import { instrumentModelLabel, referenceTypeLabel } from "./instrumentReference";
 import { orcidHref } from "./orcid";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
@@ -12,7 +12,7 @@ import {
   ResearcherForm,
   statusLabel,
 } from "./EntityForms";
-import { useT, type MessageKey, type Translate } from "./i18n";
+import { getLang, useT, type MessageKey, type Translate } from "./i18n";
 import { LocationMap } from "./LocationMap";
 import { useDialog } from "./useDialog";
 import type {
@@ -759,7 +759,7 @@ function RowRemoval({ removal, onDone }: { removal: Removal; onDone: () => void 
   );
 }
 
-const instrumentLabel = (item: InstrumentRef) => item.display_name || item.type_name;
+const instrumentLabel = (item: InstrumentRef) => item.display_name || referenceTypeLabel(item.type_name, getLang());
 const analysisLabel = (item: AnalysisRef) => item.public_name || item.type_name;
 
 const instrumentItem = (item: InstrumentRef, remove?: Removal): LinkItem => ({
@@ -944,11 +944,11 @@ function describe(detail: EntityDetail, t: Translate): Content {
       const item = detail.data;
       return {
         eyebrow: t("kind.instrument"),
-        title: item.display_name || item.instrument_type.name,
+        title: item.display_name || referenceTypeLabel(item.instrument_type.name, getLang()),
         subtitle: item.access_notes ?? undefined,
         status: item.status,
         facts: [
-          ...fact(t("detail.fact.type"), item.instrument_type.name),
+          ...fact(t("detail.fact.type"), referenceTypeLabel(item.instrument_type.name, getLang())),
           ...fact(t("detail.fact.manufacturer"), item.manufacturer),
           ...fact(t("detail.fact.model"), item.model),
         ],
@@ -964,7 +964,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
             items: [
               {
                 ref: { kind: "instrument-type", id: item.instrument_type.id },
-                label: item.instrument_type.name,
+                label: referenceTypeLabel(item.instrument_type.name, getLang()),
                 note: item.instrument_type.description ?? undefined,
               },
             ],
@@ -1061,7 +1061,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
       const item = detail.data;
       return {
         eyebrow: t("kind.instrument-type"),
-        title: item.name,
+        title: referenceTypeLabel(item.name, getLang()),
         subtitle: item.description ?? undefined,
         facts: [],
         sections: [
