@@ -5,13 +5,13 @@
  * it creates a new one. `onSaved` receives the record that now exists, so the
  * panel can move on to it and to what it needs next.
  */
-import { KeyboardEvent, useId, useState } from "react";
-import { api } from "./api";
+import { KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { api, ApiError, type LinkAck } from "./api";
 import { institutionOptionLabel } from "./adminCatalog";
 import { SearchSelect } from "./choices";
-import { CreateForm, Input, Select } from "./form";
+import { CreateForm, FieldLabel, Input, Select } from "./form";
 import { getLang, useT, type MessageKey, type Translate } from "./i18n";
-import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels } from "./instrumentReference";
+import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceTypeLabel } from "./instrumentReference";
 import { PinMap } from "./LocationMap";
 import type { Catalogs, CatalogItem, EntityRef, InstitutionDetailView } from "./types";
 
@@ -763,9 +763,15 @@ function TypeSelect({
   const [fresh, setFresh] = useState<CatalogItem[]>([]);
   const offered = [...types, ...fresh.filter((item) => !types.some((type) => type.id === item.id))];
   const references = referenceTypes ? missingReferenceTypes(offered) : [];
+  const newTypeField = useRef<HTMLInputElement>(null);
 
   const save = async () => {
-    if (!name.trim()) return;
+    if (busy) return;
+    if (!name.trim()) {
+      newTypeField.current?.setCustomValidity(t("common.requiredField"));
+      newTypeField.current?.reportValidity();
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -815,10 +821,10 @@ function TypeSelect({
         }}
         placeholder={t("manage.pick.type")}
         options={[
-          ...offered.map((item) => ({ id: String(item.id), label: item.name })),
+          ...offered.map((item) => ({ id: String(item.id), label: referenceTypes ? referenceTypeLabel(item.name, getLang()) : item.name })),
           ...references.map(item => ({
             id: "reference:" + item.name,
-            label: getLang() === "sr" ? item.sr + " — " + item.name : item.name + " — " + item.sr,
+            label: referenceTypeLabel(item.name, getLang()),
           })),
         ]}
         required
@@ -826,11 +832,15 @@ function TypeSelect({
       {adding ? (
         <div className="type-select-new">
           <label>
-            <span>{t("panel.newTypeName")}</span>
+            <FieldLabel label={t("panel.newTypeName")} required />
             <input
+              ref={newTypeField}
+              aria-label={t("panel.newTypeName")}
+              required
               value={name}
               autoFocus
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => { event.currentTarget.setCustomValidity(""); setName(event.target.value); }}
+              onInvalid={(event) => { if (!name.trim()) event.currentTarget.setCustomValidity(t("common.requiredField")); }}
               onKeyDown={onKey}
             />
           </label>
@@ -860,7 +870,9 @@ export function AnalysisLinks({
   linked,
   catalogs,
   onLinked,
+  detailRevision,
 }: {
+  detailRevision: number;
   analysisId: number;
   institutionId: number;
   /** Ids already connected, which are not offered again. */
@@ -895,9 +907,11 @@ export function AnalysisLinks({
         onSubmit={(id) =>
           api
             .linkInstrument(analysisId, { institution_instrument_id: Number(id), usage: "required" })
-            .then(() => t("connect.instrument.done"))
         }
-        onUndo={id => api.unlinkInstrument(analysisId, Number(id))}
+        successKey="connect.instrument.done"
+        linkedIds={linked.instruments}
+        detailRevision={detailRevision}
+        onUndo={(id, generation) => api.unlinkInstrument(analysisId, Number(id), generation)}
         onChanged={onLinked}
       />
       <LinkForm
@@ -914,9 +928,11 @@ export function AnalysisLinks({
         onSubmit={(id) =>
           api
             .linkTarget(analysisId, { microorganism_id: Number(id) })
-            .then(() => t("connect.organism.done"))
         }
-        onUndo={id => api.unlinkTarget(analysisId, Number(id))}
+        successKey="connect.organism.done"
+        linkedIds={linked.targets}
+        detailRevision={detailRevision}
+        onUndo={(id, generation) => api.unlinkTarget(analysisId, Number(id), generation)}
         onChanged={onLinked}
       />
       <LinkForm
@@ -935,16 +951,19 @@ export function AnalysisLinks({
         onSubmit={(id, role) =>
           api
             .linkResearcher(analysisId, { researcher_id: Number(id), role })
-            .then(() => t("connect.researcher.done"))
         }
-        onUndo={id => api.unlinkResearcher(analysisId, Number(id))}
+        successKey="connect.researcher.done"
+        linkedIds={linked.researchers}
+        detailRevision={detailRevision}
+        onUndo={(id, generation) => api.unlinkResearcher(analysisId, Number(id), generation)}
         onChanged={onLinked}
       />
     </div>
   );
 }
 
-export function MicroorganismLinks({organismId, linked, catalogs, onLinked}: {
+export function MicroorganismLinks({organismId, linked, catalogs, onLinked, detailRevision}: {
+  detailRevision: number;
   organismId: number;
   linked: number[];
   catalogs: Catalogs;
@@ -964,8 +983,11 @@ export function MicroorganismLinks({organismId, linked, catalogs, onLinked}: {
       optionLabel={t("search.analysis")}
       optionPlaceholder={t("manage.pick.analysis")}
       emptyMessage={t("connect.targetAnalysis.empty")}
-      onSubmit={id => api.linkTarget(Number(id), {microorganism_id: organismId}).then(() => t("connect.organism.done"))}
-      onUndo={id => api.unlinkTarget(Number(id), organismId)}
+      onSubmit={id => api.linkTarget(Number(id), {microorganism_id: organismId})}
+      successKey="connect.targetAnalysis.done"
+      linkedIds={linked}
+      detailRevision={detailRevision}
+      onUndo={(id, generation) => api.unlinkTarget(Number(id), organismId, generation)}
       onChanged={onLinked}
     />
   );
@@ -984,6 +1006,9 @@ function LinkForm({
   onSubmit,
   onUndo,
   onChanged,
+  successKey,
+  linkedIds,
+  detailRevision,
 }: {
   title: string;
   hint: string;
@@ -995,32 +1020,56 @@ function LinkForm({
   /** The values the API expects, which are never translated. */
   roles?: string[];
   roleLabel?: string;
-  onSubmit: (id: string, role: string) => Promise<string>;
-  onUndo: (id: string) => Promise<unknown>;
+  onSubmit: (id: string, role: string) => Promise<LinkAck>;
+  onUndo: (id: string, generation: string) => Promise<unknown>;
+  successKey: MessageKey;
+  linkedIds: number[];
+  detailRevision: number;
   onChanged: () => void;
 }) {
   const t = useT();
   const [selected, setSelected] = useState("");
   const [role, setRole] = useState(roles?.[0] ?? "");
 
-  const [lastLinked, setLastLinked] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
+  const [lastLinked, setLastLinked] = useState<{id: string; generation: string; revision: number} | null>(null);
+  const [message, setMessage] = useState<MessageKey | null>(null);
   const [undoError, setUndoError] = useState("");
   const [undoBusy, setUndoBusy] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
-  const available = choices.filter(item => item.value !== lastLinked);
+  const busyRef = useRef(false);
+  const linked = lastLinked && linkedIds.includes(Number(lastLinked.id));
+  const optimistic = lastLinked && detailRevision <= lastLinked.revision;
+  const available = choices.filter(item => !optimistic || item.value !== lastLinked?.id);
+  const canUndo = lastLinked && (optimistic || linked) && /^[0-9a-f]{32}$/.test(lastLinked.generation);
+
+  useEffect(() => {
+    if (lastLinked && !optimistic && !linked) {
+      setLastLinked(null);
+      setMessage(previous => previous === successKey ? null : previous);
+    }
+  }, [lastLinked, optimistic, linked, successKey]);
+
   const undo = async () => {
-    if (!lastLinked || undoBusy || linkBusy) return;
+    if (!lastLinked || !canUndo || busyRef.current) return;
+    busyRef.current = true;
     setUndoBusy(true);
     setUndoError("");
+    setMessage(null);
     try {
-      await onUndo(lastLinked);
+      await onUndo(lastLinked.id, lastLinked.generation);
       setLastLinked(null);
-      setMessage(t("connect.undone"));
+      setMessage("connect.undone");
       onChanged();
     } catch (reason) {
-      setUndoError(reason instanceof Error ? reason.message : t("common.requestFailed"));
+      if (reason instanceof ApiError && (reason.status === 409 || reason.status === 404)) {
+        setLastLinked(null);
+        setMessage("connect.stale");
+        onChanged();
+      } else {
+        setUndoError(reason instanceof Error ? reason.message : t("common.requestFailed"));
+      }
     } finally {
+      busyRef.current = false;
       setUndoBusy(false);
     }
   };
@@ -1041,18 +1090,21 @@ function LinkForm({
       showSuccess={false}
       disabled={undoBusy}
       onSubmit={async () => {
-        if (undoBusy || !available.some(item => item.value === selected)) {
+        if (busyRef.current || !available.some(item => item.value === selected)) {
           throw new Error(t("choice.pickFromList"));
         }
+        busyRef.current = true;
         setLinkBusy(true);
         setUndoError("");
+        setMessage(null);
         try {
           const confirmation = await onSubmit(selected, role);
-          setLastLinked(selected);
-          setMessage(confirmation);
+          setLastLinked({id: selected, generation: confirmation.generation, revision: detailRevision});
+          setMessage(successKey);
           setSelected("");
-          return confirmation;
+          return t(successKey);
         } finally {
+          busyRef.current = false;
           setLinkBusy(false);
         }
       }}
@@ -1081,16 +1133,14 @@ function LinkForm({
       )}
     </CreateForm>
       )}
-      {message && (
         <div className="form-footer">
-          <span className="form-ok" role="status">{message}</span>
-          {lastLinked && (
+          <span className={message === "connect.stale" ? "form-error" : "form-ok"} role="status">{message ? t(message) : ""}</span>
+          {canUndo && (
             <button type="button" className="secondary" disabled={undoBusy || linkBusy}
               onClick={() => void undo()}>{t("connect.undo")}</button>
           )}
-          {undoError && <span className="form-error" role="alert">{undoError}</span>}
+          <span className="form-error" role="alert">{undoError}</span>
         </div>
-      )}
     </div>
   );
 }
