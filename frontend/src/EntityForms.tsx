@@ -18,7 +18,6 @@ import type { Catalogs, CatalogItem, EntityRef, InstitutionDetailView } from "./
 const blank = (value: string) => (value.trim() === "" ? null : value.trim());
 const text = (value: string | null | undefined) => value ?? "";
 
-const uniqueSuggestions = (values: string[]) => [...new Map(values.map(v => v.trim()).filter(Boolean).map(v => [v.toLowerCase(), v] as const)).values()].sort((a, b) => a.localeCompare(b));
 
 /** A stored status value in the tab's language; unknown values are shown as stored. */
 export function statusLabel(t: Translate, value: string): string {
@@ -802,6 +801,7 @@ function TypeSelect({
         label={label}
         value={value}
         onChange={(id) => {
+          if (busy) return;
           const suggested = references.find(item => id === "reference:" + item.name);
           if (suggested) {
             onChange("");
@@ -814,7 +814,6 @@ function TypeSelect({
           }
         }}
         placeholder={t("manage.pick.type")}
-        disabled={busy}
         options={[
           ...offered.map((item) => ({ id: String(item.id), label: item.name })),
           ...references.map(item => ({
