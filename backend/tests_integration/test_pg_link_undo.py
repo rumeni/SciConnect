@@ -59,7 +59,7 @@ def test_concurrent_undo_only_one_succeeds(client: TestClient):
 def test_undo_rechecks_generation_after_waiting_for_row_lock(
     client: TestClient, pg_engine: Engine, kind,
 ):
-    """Prove actual overlap: observe the HTTP DELETE waiting on our transaction."""
+    """A stale Undo must not remove a replacement committed while it waits."""
     path, url, payload = make_relationship(client, kind)
     response = client.post("/api/v1/" + path, json=payload)
     assert response.status_code == 201
@@ -69,16 +69,18 @@ def test_undo_rechecks_generation_after_waiting_for_row_lock(
         "targets": "institution_analysis_targets",
         "researchers": "institution_analysis_researchers",
     }[kind]
+    replacement = "f" * 32 if generation != "f" * 32 else "e" * 32
     with ThreadPoolExecutor(max_workers=1) as pool:
         with pg_engine.connect() as blocker:
             transaction = blocker.begin()
             try:
                 pid = blocker.scalar(text("SELECT pg_backend_pid()"))
-                deleted = blocker.execute(
-                    text(f"DELETE FROM {table} WHERE generation = :token"),
-                    {"token": generation},
+                # Model a recreated relationship with the same key but a new generation.
+                changed = blocker.execute(
+                    text(f"UPDATE {table} SET generation = :replacement WHERE generation = :token"),
+                    {"replacement": replacement, "token": generation},
                 )
-                assert deleted.rowcount == 1
+                assert changed.rowcount == 1
                 pending = pool.submit(client.delete, url, params={"generation": generation})
                 deadline = monotonic() + 10
                 with pg_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as monitor:
@@ -99,4 +101,8 @@ def test_undo_rechecks_generation_after_waiting_for_row_lock(
                 if transaction.is_active:
                     transaction.rollback()
             assert pending.result(timeout=10).status_code == 409
-    assert client.delete(url).status_code == 404
+    with pg_engine.connect() as conn:
+        assert conn.scalar(text(f"SELECT count(*) FROM {table} WHERE generation = :token"),
+                           {"token": replacement}) == 1
+    assert client.delete(url, params={"generation": replacement}).status_code == 200
+    assert client.delete(url, params={"generation": replacement}).status_code == 409
