@@ -10,7 +10,8 @@ import { api } from "./api";
 import { institutionOptionLabel } from "./adminCatalog";
 import { SearchSelect } from "./choices";
 import { CreateForm, Input, Select } from "./form";
-import { useT, type MessageKey, type Translate } from "./i18n";
+import { getLang, useT, type MessageKey, type Translate } from "./i18n";
+import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels } from "./instrumentReference";
 import { PinMap } from "./LocationMap";
 import type { Catalogs, CatalogItem, EntityRef, InstitutionDetailView } from "./types";
 
@@ -403,6 +404,7 @@ export function InstrumentForm({
       <TypeSelect
         label={t("manage.field.instrumentType")}
         types={catalogs.instrumentTypes}
+        referenceTypes
         value={typeId}
         onChange={setTypeId}
         create={(payload) => api.createInstrumentType(payload)}
@@ -417,10 +419,10 @@ export function InstrumentForm({
         label={t("manage.field.manufacturer")}
         value={manufacturer}
         onChange={setManufacturer}
-        suggestions={uniqueSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.manufacturer ?? ""))}
+        suggestions={mergeSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.manufacturer ?? ""), referenceManufacturers)}
       />
       <Input label={t("manage.field.model")} value={model} onChange={setModel}
-        suggestions={uniqueSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].filter(i => (i.manufacturer ?? "").trim().toLowerCase() === manufacturer.trim().toLowerCase() && String(i.instrument_type_id) === typeId).map(i => i.model ?? ""))} />
+        suggestions={mergeSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.model ?? ""), referenceModels)} />
       <Select
         label={t("manage.field.status")}
         value={status}
@@ -742,8 +744,10 @@ function TypeSelect({
   create,
   onChanged,
   addLabel,
+  referenceTypes = false,
 }: {
   label: string;
+  referenceTypes?: boolean;
   addLabel?: string;
   types: CatalogItem[];
   value: string;
@@ -759,6 +763,7 @@ function TypeSelect({
   // A type just created is offered before the catalog refresh brings it back.
   const [fresh, setFresh] = useState<CatalogItem[]>([]);
   const offered = [...types, ...fresh.filter((item) => !types.some((type) => type.id === item.id))];
+  const references = referenceTypes ? missingReferenceTypes(offered) : [];
 
   const save = async () => {
     if (!name.trim()) return;
@@ -796,9 +801,27 @@ function TypeSelect({
       <SearchSelect
         label={label}
         value={value}
-        onChange={onChange}
+        onChange={(id) => {
+          const suggested = references.find(item => id === "reference:" + item.name);
+          if (suggested) {
+            onChange("");
+            setName(suggested.name);
+            setAdding(true);
+            setError("");
+          } else {
+            onChange(id);
+            setAdding(false);
+          }
+        }}
         placeholder={t("manage.pick.type")}
-        options={offered.map((item) => ({ id: item.id, label: item.name }))}
+        disabled={busy}
+        options={[
+          ...offered.map((item) => ({ id: String(item.id), label: item.name })),
+          ...references.map(item => ({
+            id: "reference:" + item.name,
+            label: getLang() === "sr" ? item.sr + " — " + item.name : item.name + " — " + item.sr,
+          })),
+        ]}
         required
       />
       {adding ? (
@@ -875,6 +898,7 @@ export function AnalysisLinks({
             .linkInstrument(analysisId, { institution_instrument_id: Number(id), usage: "required" })
             .then(() => t("connect.instrument.done"))
         }
+        onUndo={id => api.unlinkInstrument(analysisId, Number(id))}
         onChanged={onLinked}
       />
       <LinkForm
@@ -893,6 +917,7 @@ export function AnalysisLinks({
             .linkTarget(analysisId, { microorganism_id: Number(id) })
             .then(() => t("connect.organism.done"))
         }
+        onUndo={id => api.unlinkTarget(analysisId, Number(id))}
         onChanged={onLinked}
       />
       <LinkForm
@@ -913,6 +938,7 @@ export function AnalysisLinks({
             .linkResearcher(analysisId, { researcher_id: Number(id), role })
             .then(() => t("connect.researcher.done"))
         }
+        onUndo={id => api.unlinkResearcher(analysisId, Number(id))}
         onChanged={onLinked}
       />
     </div>
@@ -940,6 +966,7 @@ export function MicroorganismLinks({organismId, linked, catalogs, onLinked}: {
       optionPlaceholder={t("manage.pick.analysis")}
       emptyMessage={t("connect.targetAnalysis.empty")}
       onSubmit={id => api.linkTarget(Number(id), {microorganism_id: organismId}).then(() => t("connect.organism.done"))}
+      onUndo={id => api.unlinkTarget(Number(id), organismId)}
       onChanged={onLinked}
     />
   );
@@ -956,6 +983,7 @@ function LinkForm({
   roles,
   roleLabel,
   onSubmit,
+  onUndo,
   onChanged,
 }: {
   title: string;
@@ -969,31 +997,65 @@ function LinkForm({
   roles?: string[];
   roleLabel?: string;
   onSubmit: (id: string, role: string) => Promise<string>;
+  onUndo: (id: string) => Promise<unknown>;
   onChanged: () => void;
 }) {
   const t = useT();
   const [selected, setSelected] = useState("");
   const [role, setRole] = useState(roles?.[0] ?? "");
 
-  if (choices.length === 0) {
-    return (
-      <div className="card-form">
-        <h3>{title}</h3>
-        <p className="empty">{emptyMessage}</p>
-      </div>
-    );
-  }
+  const [lastLinked, setLastLinked] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const [undoError, setUndoError] = useState("");
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const available = choices.filter(item => item.value !== lastLinked);
+  const undo = async () => {
+    if (!lastLinked || undoBusy || linkBusy) return;
+    setUndoBusy(true);
+    setUndoError("");
+    try {
+      await onUndo(lastLinked);
+      setLastLinked(null);
+      setMessage(t("connect.undone"));
+      onChanged();
+    } catch (reason) {
+      setUndoError(reason instanceof Error ? reason.message : t("common.requestFailed"));
+    } finally {
+      setUndoBusy(false);
+    }
+  };
 
   return (
+    <div>
+      {available.length === 0 ? (
+        <div className="card-form">
+          <h3>{title}</h3>
+          <p className="empty">{emptyMessage}</p>
+        </div>
+      ) : (
     <CreateForm
       title={title}
       hint={hint}
       submitLabel={submitLabel}
       onDone={onChanged}
+      showSuccess={false}
+      disabled={undoBusy}
       onSubmit={async () => {
-        const message = await onSubmit(selected, role);
-        setSelected("");
-        return message;
+        if (undoBusy || !available.some(item => item.value === selected)) {
+          throw new Error(t("choice.pickFromList"));
+        }
+        setLinkBusy(true);
+        setUndoError("");
+        try {
+          const confirmation = await onSubmit(selected, role);
+          setLastLinked(selected);
+          setMessage(confirmation);
+          setSelected("");
+          return confirmation;
+        } finally {
+          setLinkBusy(false);
+        }
       }}
     >
       <SearchSelect
@@ -1001,7 +1063,7 @@ function LinkForm({
         value={selected}
         onChange={setSelected}
         placeholder={optionPlaceholder}
-        options={choices.map((item) => ({ id: item.value, label: item.label }))}
+        options={available.map((item) => ({ id: item.value, label: item.label }))}
         required
       />
       {roles && (
@@ -1019,6 +1081,18 @@ function LinkForm({
         </Select>
       )}
     </CreateForm>
+      )}
+      {message && (
+        <div className="form-footer">
+          <span className="form-ok" role="status">{message}</span>
+          {lastLinked && (
+            <button type="button" className="secondary" disabled={undoBusy || linkBusy}
+              onClick={() => void undo()}>{t("connect.undo")}</button>
+          )}
+          {undoError && <span className="form-error" role="alert">{undoError}</span>}
+        </div>
+      )}
+    </div>
   );
 }
 
