@@ -30,7 +30,7 @@ export function Select({
   const t = useT();
   const field = useRef<HTMLSelectElement>(null);
   useEffect(() => {
-    field.current?.setCustomValidity(required && !value ? t("common.requiredField") : "");
+    field.current?.setCustomValidity(required && !value.trim() ? t("common.requiredField") : "");
   }, [required, value, t]);
   return (
     <label>
@@ -42,7 +42,7 @@ export function Select({
         required={required}
         disabled={disabled}
         onInvalid={(event) => {
-          if (event.currentTarget.validity.valueMissing) event.currentTarget.setCustomValidity(t("common.requiredField"));
+          if (required && !event.currentTarget.value.trim()) event.currentTarget.setCustomValidity(t("common.requiredField"));
         }}
         onChange={(event) => {
           event.currentTarget.setCustomValidity("");
@@ -86,7 +86,7 @@ export function Input({
   const t = useT();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    field.current?.setCustomValidity(required && !value ? t("common.requiredField") : "");
+    field.current?.setCustomValidity(required && !value.trim() ? t("common.requiredField") : "");
   }, [required, value, t]);
   return (
     <label>
@@ -103,7 +103,7 @@ export function Input({
         max={max}
         step={step}
         onInvalid={(event) => {
-          if (event.currentTarget.validity.valueMissing) event.currentTarget.setCustomValidity(t("common.requiredField"));
+          if (required && !event.currentTarget.value.trim()) event.currentTarget.setCustomValidity(t("common.requiredField"));
         }}
         onChange={(event) => {
           event.currentTarget.setCustomValidity("");
