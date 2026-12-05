@@ -289,6 +289,7 @@ function FilterSelect({
         <input
           type="text"
           role="combobox"
+          aria-label={label}
           aria-expanded={showList}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -441,7 +442,7 @@ function matchReasons(result: CapabilityResult, applied: Filters): Reason[] {
       if (item.instrument_type_id !== instrumentType) continue;
       reasons.push({
         key: `i${item.id}`,
-        label: item.display_name || item.type_name,
+        label: item.display_name || referenceTypeLabel(item.type_name, getLang()),
         entity: { kind: "instrument", id: item.id },
       });
     }
@@ -625,7 +626,7 @@ function ResultCard({
                     className="chip"
                     onClick={() => onOpen({ kind: "instrument", id: item.id })}
                   >
-                    {item.display_name || item.type_name}
+                    {item.display_name || referenceTypeLabel(item.type_name, getLang())}
                   </button>
                 ))}
               </div>
