@@ -1,4 +1,15 @@
 import assert from "node:assert/strict";
+import { randomInt, randomUUID } from "node:crypto";
+
+// Unique fixtures make local reruns against the same disposable database safe.
+const runId = randomUUID().slice(0, 12);
+function fixtureOrcid() {
+  const digits = "00000002" + String(randomInt(0, 10_000_000)).padStart(7, "0");
+  let total = 0;
+  for (const digit of digits) total = (total + Number(digit)) * 2;
+  const check = (12 - total % 11) % 11;
+  return (digits + (check === 10 ? "X" : String(check))).match(/.{4}/g).join("-");
+}
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 
 const base = "http://127.0.0.1:8000/api/v1";
@@ -31,6 +42,8 @@ const labels = {
     save: "Sačuvaj izmene", availability: "Dostupnost",
     required: "Obavezno polje", undo: "Poništi povezivanje",
     instrumentLinked: "Uspešno ste povezali instrument",
+    organismLinked: "Uspešno ste povezali mikroorganizam", researcherLinked: "Uspešno ste povezali istraživača",
+    compactType: "Aparat za PCR u realnom vremenu (real-time PCR)",
     undone: "Uspešno ste poništili povezivanje",
     remove: "Ukloni", yesRemove: "Da, ukloni", analysisLinked: "Uspešno ste povezali analizu",
     linkOrganism: "Poveži organizam", linkResearcher: "Poveži istraživača", researcher: "Istraživač",
@@ -52,6 +65,8 @@ const labels = {
     save: "Save changes", availability: "Availability",
     required: "Required field", undo: "Undo link",
     instrumentLinked: "Instrument linked successfully",
+    organismLinked: "Microorganism linked successfully", researcherLinked: "Researcher linked successfully",
+    compactType: "Real-time PCR instrument",
     undone: "Link removed successfully",
     remove: "Remove", yesRemove: "Yes, remove", analysisLinked: "Analysis linked successfully",
     linkOrganism: "Link organism", linkResearcher: "Link researcher", researcher: "Researcher",
@@ -59,9 +74,10 @@ const labels = {
 };
 
 try {
-  const type = await api("/catalog/instrument-types", "POST", { name: "Browser PCR system" });
-  const analysisType = await api("/catalog/analysis-types", "POST", { name: "Browser PCR analysis" });
-  await api("/catalog/instrument-types", "POST", { name: "Real-Time PCR System" });
+  const type = await api("/catalog/instrument-types", "POST", { name: "Browser PCR system " + runId });
+  const analysisType = await api("/catalog/analysis-types", "POST", { name: "Browser PCR analysis " + runId });
+  const referenceType = (await api("/catalog/instrument-types")).find(row => row.name === "Real-Time PCR System")
+    ?? await api("/catalog/instrument-types", "POST", { name: "Real-Time PCR System" });
   for (const [lang, t] of Object.entries(labels)) {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -89,12 +105,12 @@ try {
       await page.locator(".entity-results [role=option]").filter({ hasText: name }).first().click();
       await heading(name);
     };
-    const inst = "Browser laboratory " + lang;
-    const instrumentName = "Browser device " + lang;
-    const analysisName = "Browser offering " + lang;
-    const organismName = "Browser organism " + lang;
-    const researcherName = "Browser researcher " + lang;
-    const orcid = lang === "sr" ? "0000-0002-1825-0097" : "0000-0001-5109-3700";
+    const inst = "Browser laboratory " + lang + " " + runId;
+    const instrumentName = "Browser device " + lang + " " + runId;
+    const analysisName = "Browser offering " + lang + " " + runId;
+    const organismName = "Browser organism " + lang + " " + runId;
+    const researcherName = "Browser researcher " + lang + " " + runId;
+    const orcid = fixtureOrcid();
     const button = (scope, name) => scope.getByRole("button", { name, exact: true });
     const undoFor = name => dialog.getByRole("button", { name: t.undo + ": " + name, exact: true });
     const anyUndo = () => dialog.getByRole("button", { name: new RegExp("^" + t.undo + ": ") });
@@ -257,28 +273,58 @@ try {
     await undoFor(researcherName).click();
     await dialog.locator(".link-row").filter({ hasText: researcherName }).waitFor({ state: "hidden" });
     await close();
-    // Public facet uses only real catalog IDs but can find known type aliases
-    // in either language. Create a unit that makes the reference type available.
-    const referenceType = (await api("/catalog/instrument-types")).find(row => row.name === "Real-Time PCR System");
+    // A real unnamed instrument must remain searchable in both languages.
     await api("/catalog/institution-instruments", "POST", {
-      institution_id: institution.id, instrument_type_id: referenceType.id, display_name: "Reference PCR " + lang,
+      institution_id: institution.id, instrument_type_id: referenceType.id,
     });
-    const extraNames = ["Race device A " + lang, "Race device B " + lang];
+    const extraNames = ["Race device A ", "Race device B "].map(name => name + lang + " " + runId);
     const extra = [];
     for (const name of extraNames) extra.push(await api("/catalog/institution-instruments", "POST", {
       institution_id: institution.id, instrument_type_id: type.id, display_name: name,
     }));
+    const targetNames = ["Race target A ", "Race target B "].map(name => name + lang + " " + runId);
+    const targets = [];
+    for (const name of targetNames) targets.push(await api("/catalog/microorganisms", "POST", {
+      scientific_name: name,
+    }));
+    const personNames = ["Race researcher A ", "Race researcher B "].map(name => name + lang + " " + runId);
+    const people = [];
+    for (const name of personNames) people.push(await api("/catalog/researchers", "POST", {
+      institution_id: institution.id, full_name: name,
+    }));
+    const reverseNames = ["Race analysis A ", "Race analysis B "].map(name => name + lang + " " + runId);
+    const reverse = [];
+    for (const name of reverseNames) {
+      const kind = await api("/catalog/analysis-types", "POST", { name });
+      reverse.push(await api("/catalog/institution-analyses", "POST", {
+        institution_id: institution.id, analysis_type_id: kind.id, public_name: name,
+      }));
+    }
+    const reverseOrganismName = "Race reverse organism " + lang + " " + runId;
+    const reverseOrganism = await api("/catalog/microorganisms", "POST", {
+      scientific_name: reverseOrganismName,
+    });
+
     await page.reload();
     const publicFacet = page.locator(".filters").getByRole("combobox", { name: t.instrument, exact: true });
     await publicFacet.fill("realnom vremenu");
-    await page.locator(".filters").getByRole("option").filter({ hasText: "Real-Time PCR System" }).waitFor();
-    await publicFacet.press("Escape");
+    await page.locator(".filters").getByRole("option").filter({ hasText: "Real-Time PCR System" }).first().click();
+    assert.equal(await publicFacet.inputValue(), t.compactType);
+    await page.reload();
     await openRecord(analysisName);
+    // The admin link picker also shows both names when searching, but only
+    // the local-language name after selection. No database IDs are changed.
+    const unnamedPicker = linkForm.getByRole("combobox", { name: t.instrument, exact: true });
+    await unnamedPicker.fill("realnom vremenu");
+    await linkForm.getByRole("option").filter({ hasText: "Real-Time PCR System" }).click();
+    assert.equal(await unnamedPicker.inputValue(), t.compactType);
+    await button(linkForm, t.linkInstrument).click();
+    await undoFor(t.compactType).click();
+    await dialog.locator(".link-row").filter({ hasText: "Real-Time PCR System" }).waitFor({ state: "hidden" });
 
     // Hold a GET snapshot taken after A but before B; allow it to finish
     // while B's POST is pending. The old GET must not erase B's undo token.
-    const detailURL = "**/api/v1/catalog/institution-analyses/" + offering.id;
-    const linksURL = "**/api/v1/institution-analyses/" + offering.id + "/instruments";
+    // Exercise every direction with the same deterministic race harness.
     const waitForCapture = async (capture, description) => {
       let timer;
       try {
@@ -289,50 +335,84 @@ try {
         clearTimeout(timer);
       }
     };
-    let releaseOld, releasePost, oldReady, postReady;
-    const oldGate = new Promise(resolve => { releaseOld = resolve; });
-    const postGate = new Promise(resolve => { releasePost = resolve; });
-    const oldCaptured = new Promise(resolve => { oldReady = resolve; });
-    const postCaptured = new Promise(resolve => { postReady = resolve; });
-    let captured = false;
-    await page.route(detailURL, async route => {
-      if (captured || route.request().method() !== "GET") return route.continue();
-      captured = true;
-      const snapshot = await route.fetch();
-      oldReady();
-      await oldGate;
-      await route.fulfill({ response: snapshot });
-    });
-    await page.route(linksURL, async route => {
-      if (route.request().method() === "POST" &&
-          route.request().postDataJSON().institution_instrument_id === extra[1].id) {
-        postReady();
-        await postGate;
+    const race = async ({ detailURL, linksURL, isSecond, form, picker, submit, names, undoNames = names, success }) => {
+      let releaseOld, releasePost, oldReady, postReady;
+      const oldGate = new Promise(resolve => { releaseOld = resolve; });
+      const postGate = new Promise(resolve => { releasePost = resolve; });
+      const oldCaptured = new Promise(resolve => { oldReady = resolve; });
+      const postCaptured = new Promise(resolve => { postReady = resolve; });
+      let captured = false;
+      const row = name => dialog.locator(".link-row").filter({ hasText: name });
+      await page.route(detailURL, async route => {
+        if (captured || route.request().method() !== "GET") return route.continue();
+        captured = true;
+        const snapshot = await route.fetch();
+        oldReady();
+        await oldGate;
+        await route.fulfill({ response: snapshot });
+      });
+      await page.route(linksURL, async route => {
+        if (route.request().method() === "POST" && isSecond(route.request())) {
+          postReady();
+          await postGate;
+        }
+        await route.continue();
+      });
+      try {
+        await choose(form, picker, names[0]);
+        await button(form, submit).click();
+        await undoFor(undoNames[0]).waitFor();
+        await waitForCapture(oldCaptured, "Detail GET: " + submit);
+        await choose(form, picker, names[1]);
+        await button(form, submit).click();
+        await waitForCapture(postCaptured, "Link POST: " + submit);
+        releaseOld();
+        await row(names[0]).waitFor();
+        releasePost();
+        await row(names[1]).waitFor();
+        await dialog.getByText(success, { exact: true }).waitFor();
+        await undoFor(undoNames[1]).click();
+        await row(names[1]).waitFor({ state: "hidden" });
+        await row(names[0]).waitFor();
+      } finally {
+        releaseOld();
+        releasePost();
+        await page.unroute(detailURL);
+        await page.unroute(linksURL);
       }
-      await route.continue();
+    };
+    const detailURL = "**/api/v1/catalog/institution-analyses/" + offering.id;
+    const linksBase = "**/api/v1/institution-analyses/" + offering.id;
+    await race({
+      detailURL, linksURL: linksBase + "/instruments",
+      isSecond: request => request.postDataJSON().institution_instrument_id === extra[1].id,
+      form: linkForm, picker: t.instrument, submit: t.linkInstrument,
+      names: extraNames, success: t.instrumentLinked,
     });
-    try {
-      await choose(linkForm, t.instrument, extraNames[0]);
-      await button(linkForm, t.linkInstrument).click();
-      await undoFor(extraNames[0]).waitFor();
-      await waitForCapture(oldCaptured, "Detail GET");
-      await choose(linkForm, t.instrument, extraNames[1]);
-      await button(linkForm, t.linkInstrument).click();
-      await waitForCapture(postCaptured, "Link POST");
-      releaseOld();
-      await dialog.locator(".link-row").filter({ hasText: extraNames[0] }).waitFor();
-      releasePost();
-      await dialog.locator(".link-row").filter({ hasText: extraNames[1] }).waitFor();
-      await dialog.getByText(t.instrumentLinked, { exact: true }).waitFor();
-      await undoFor(extraNames[1]).click();
-      await dialog.locator(".link-row").filter({ hasText: extraNames[1] }).waitFor({ state: "hidden" });
-      await dialog.locator(".link-row").filter({ hasText: extraNames[0] }).waitFor();
-    } finally {
-      releaseOld();
-      releasePost();
-      await page.unroute(detailURL);
-      await page.unroute(linksURL);
-    }
+    await race({
+      detailURL, linksURL: linksBase + "/targets",
+      isSecond: request => request.postDataJSON().microorganism_id === targets[1].id,
+      form: targetForm, picker: t.target, submit: t.linkOrganism,
+      names: targetNames, success: t.organismLinked,
+    });
+    await race({
+      detailURL, linksURL: linksBase + "/researchers",
+      isSecond: request => request.postDataJSON().researcher_id === people[1].id,
+      form: researcherForm, picker: t.researcher, submit: t.linkResearcher,
+      names: personNames, success: t.researcherLinked,
+    });
+    await close();
+    await openRecord(reverseOrganismName);
+    const reverseForm = dialog.locator("form.card-form").filter({ has: page.getByRole("button", { name: t.connectAnalysis, exact: true }) });
+    await race({
+      detailURL: "**/api/v1/catalog/microorganisms/" + reverseOrganism.id,
+      linksURL: "**/api/v1/institution-analyses/*/targets",
+      isSecond: request => new URL(request.url()).pathname.endsWith("/" + reverse[1].id + "/targets") &&
+        request.postDataJSON().microorganism_id === reverseOrganism.id,
+      form: reverseForm, picker: t.analysis, submit: t.connectAnalysis,
+      names: reverseNames, undoNames: reverseNames.map(name => name + " — " + inst),
+      success: t.analysisLinked,
+    });
     await close();
     await context.close();
     console.log("Browser acceptance PASS:", lang);
