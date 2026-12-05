@@ -326,3 +326,13 @@ export function referenceTypeLabel(name: string, lang: "sr" | "en"): string {
   const labels = lang === "sr" ? [ref.sr, ref.name] : [ref.name, ref.sr];
   return [...new Map([...labels, name, ...ref.aliases].map(label => [normalized(label), label])).values()].join(" — ");
 }
+
+/** Display a full model label without repeating a manufacturer prefix. */
+export function instrumentModelLabel(manufacturer?: string | null, model?: string | null): string {
+  const brand = manufacturer?.trim() ?? "";
+  const name = model?.trim() ?? "";
+  if (!brand || !name) return brand || name;
+  const prefix = normalized(brand);
+  const full = normalized(name);
+  return full === prefix || full.startsWith(prefix + " ") ? name : brand + " " + name;
+}
