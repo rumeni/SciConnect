@@ -885,7 +885,7 @@ export function AnalysisLinks({
 }) {
   const t = useT();
   const typeName = (id: number) =>
-    referenceTypeLabel(catalogs.instrumentTypes.find((item) => item.id === id)?.name ?? "", getLang());
+    catalogs.instrumentTypes.find((item) => item.id === id)?.name ?? "";
   const instruments = catalogs.institutionInstruments.filter(
     (item) => item.institution_id === institutionId && !linked.instruments.includes(item.id),
   );
@@ -902,8 +902,8 @@ export function AnalysisLinks({
         submitLabel={t("connect.instrument.submit")}
         options={instruments.map((item) => ({
           value: String(item.id),
-          label: item.display_name || typeName(item.instrument_type_id),
-          selectedLabel: item.display_name || referenceTypeName(catalogs.instrumentTypes.find(type => type.id === item.instrument_type_id)?.name ?? "", getLang()),
+          label: item.display_name || referenceTypeLabel(typeName(item.instrument_type_id), getLang()),
+          selectedLabel: item.display_name || referenceTypeName(typeName(item.instrument_type_id), getLang()),
         }))}
         optionLabel={t("search.instrument")}
         optionPlaceholder={t("manage.pick.instrument")}
@@ -1109,12 +1109,13 @@ function LinkForm({
         setUndoError("");
         setMessage(null);
         try {
+          const option = available.find(item => item.value === selected);
           const confirmation = await onSubmit(selected, role);
           // Read the latest *started* request after the POST resolves. Any
           // snapshot from that request or earlier may predate this mutation.
           setLastLinked({
             id: selected,
-            label: available.find(item => item.value === selected)?.selectedLabel ?? available.find(item => item.value === selected)?.label ?? selected,
+            label: option?.selectedLabel ?? option?.label ?? selected,
             generation: confirmation.generation,
             revision: latestDetailRequest(),
           });
