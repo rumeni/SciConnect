@@ -29,6 +29,9 @@ const labels = {
     fullName: "Ime i prezime", keywords: "Ključne reči", addKeyword: "Dodaj ključnu reč",
     removeKeyword: "Ukloni PCR", createResearcher: "Kreiraj istraživača",
     save: "Sačuvaj izmene", availability: "Dostupnost",
+    required: "Obavezno polje", undo: "Poništi povezivanje",
+    instrumentLinked: "Uspešno ste povezali instrument",
+    undone: "Uspešno ste poništili povezivanje",
   },
   en: {
     contribute: "Add & connect", createInstitution: "Create institution",
@@ -45,6 +48,9 @@ const labels = {
     fullName: "Full name", keywords: "Keywords", addKeyword: "Add keyword",
     removeKeyword: "Remove PCR", createResearcher: "Create researcher",
     save: "Save changes", availability: "Availability",
+    required: "Required field", undo: "Undo link",
+    instrumentLinked: "Instrument linked successfully",
+    undone: "Link removed successfully",
   },
 };
 
@@ -88,7 +94,12 @@ try {
 
     await button(page, t.contribute).click();
     await page.locator(".create-card").filter({ hasText: t.createInstitution }).click();
-    await dialog.getByLabel(t.name, { exact: true }).fill(inst);
+    const nameInput = dialog.getByLabel(t.name, { exact: true });
+    assert.equal(await nameInput.getAttribute("required"), "");
+    assert.equal(await nameInput.locator("..").locator('[aria-hidden="true"]').textContent(), " *");
+    await button(dialog, t.createInstitution).click();
+    assert.equal(await nameInput.evaluate(el => el.validationMessage), t.required);
+    await nameInput.fill(inst);
     await dialog.getByLabel(t.city, { exact: true }).fill("Belgrade");
     await dialog.getByLabel(t.country, { exact: true }).fill("Serbia");
     await button(dialog, t.createInstitution).click();
@@ -97,7 +108,18 @@ try {
     assert.ok(institution);
 
     await dialog.getByRole("button", { name: new RegExp(t.addInstrument) }).click();
+    const typeInput = dialog.getByRole("combobox", { name: t.instrumentType, exact: true });
+    await typeInput.fill("Digital PCR instrument");
+    await dialog.getByRole("option").filter({ hasText: "Digital PCR instrument" }).waitFor();
     await choose(dialog, t.instrumentType, type.name);
+    const manufacturerOptions = await dialog.getByLabel(t.manufacturer, { exact: true }).evaluate(el =>
+      Array.from(el.list.options, item => item.value));
+    assert.ok(manufacturerOptions.includes("IMMY"));
+    assert.ok(manufacturerOptions.length >= 50);
+    const modelOptions = await dialog.getByLabel(t.model, { exact: true }).evaluate(el =>
+      Array.from(el.list.options, item => item.value));
+    assert.ok(modelOptions.includes("Haier Biomedical DW-86L728J"));
+    assert.ok(modelOptions.length >= 90);
     await dialog.getByLabel(t.displayName, { exact: true }).fill(instrumentName);
     await dialog.getByLabel(t.manufacturer, { exact: true }).fill("Browser-Maker");
     await dialog.getByLabel(t.model, { exact: true }).fill("Browser-Model");
@@ -125,6 +147,13 @@ try {
     await button(linkForm, t.linkInstrument).click();
     await dialog.locator(".link-row").filter({ hasText: instrumentName }).waitFor();
     const offering = (await api("/catalog/institution-analyses")).find(row => row.public_name === analysisName);
+    await dialog.getByText(t.instrumentLinked, { exact: true }).waitFor();
+    await button(dialog, t.undo).click();
+    await dialog.getByText(t.undone, { exact: true }).waitFor();
+    await dialog.locator(".link-row").filter({ hasText: instrumentName }).waitFor({ state: "hidden" });
+    await choose(linkForm, t.instrument, instrumentName);
+    await button(linkForm, t.linkInstrument).click();
+    await dialog.locator(".link-row").filter({ hasText: instrumentName }).waitFor();
     await api("/catalog/institution-analyses/" + offering.id, "PATCH", { availability: "limited" });
     await close();
     await openRecord(analysisName);
