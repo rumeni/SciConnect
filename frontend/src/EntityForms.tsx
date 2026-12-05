@@ -11,7 +11,7 @@ import { institutionOptionLabel } from "./adminCatalog";
 import { SearchSelect } from "./choices";
 import { CreateForm, FieldLabel, Input, Select } from "./form";
 import { getLang, useT, type MessageKey, type Translate } from "./i18n";
-import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceTypeLabel, referenceTypeName } from "./instrumentReference";
+import { matchingInstrumentType, mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceTypeLabel, referenceTypeName } from "./instrumentReference";
 import { PinMap } from "./LocationMap";
 import type { Catalogs, CatalogItem, EntityRef, InstitutionDetailView } from "./types";
 
@@ -764,6 +764,7 @@ function TypeSelect({
   const offered = [...types, ...fresh.filter((item) => !types.some((type) => type.id === item.id))];
   const references = referenceTypes ? missingReferenceTypes(offered) : [];
   const newTypeField = useRef<HTMLInputElement>(null);
+  const matchingType = referenceTypes && name.trim() ? matchingInstrumentType(name, offered) : undefined;
 
   const save = async () => {
     if (busy) return;
@@ -772,6 +773,7 @@ function TypeSelect({
       newTypeField.current?.reportValidity();
       return;
     }
+    if (matchingType) return; // Reuse the existing type, not a second alias ID.
     setBusy(true);
     setError("");
     try {
@@ -845,9 +847,14 @@ function TypeSelect({
               onKeyDown={onKey}
             />
           </label>
-          <button type="button" className="primary" disabled={busy} onClick={() => void save()}>
+          <button type="button" className="primary" disabled={busy || !!matchingType} onClick={() => void save()}>
             {busy ? t("common.saving") : t("panel.addType")}
           </button>
+          {matchingType && (
+            <span role="status" className="form-error">
+              {t("panel.typeAlreadyExists", {name: matchingType.name})}
+            </span>
+          )}
           <button type="button" className="secondary" onClick={() => setAdding(false)}>
             {t("common.cancel")}
           </button>
