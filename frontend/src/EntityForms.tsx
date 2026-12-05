@@ -904,6 +904,8 @@ export function AnalysisLinks({
           value: String(item.id),
           label: item.display_name || referenceTypeLabel(typeName(item.instrument_type_id), getLang()),
           selectedLabel: item.display_name || referenceTypeName(typeName(item.instrument_type_id), getLang()),
+          // Keep the untranslated type identity for Undo, even after the option disappears.
+          referenceName: item.display_name ? undefined : typeName(item.instrument_type_id),
         }))}
         optionLabel={t("search.instrument")}
         optionPlaceholder={t("manage.pick.instrument")}
@@ -1023,7 +1025,7 @@ function LinkForm({
   title: string;
   hint: string;
   submitLabel: string;
-  options: { value: string; label: string; selectedLabel?: string }[];
+  options: { value: string; label: string; selectedLabel?: string; referenceName?: string }[];
   optionLabel: string;
   optionPlaceholder: string;
   emptyMessage: string;
@@ -1042,7 +1044,7 @@ function LinkForm({
   const [selected, setSelected] = useState("");
   const [role, setRole] = useState(roles?.[0] ?? "");
 
-  const [lastLinked, setLastLinked] = useState<{id: string; label: string; generation: string; revision: number} | null>(null);
+  const [lastLinked, setLastLinked] = useState<{id: string; label: string; referenceName?: string; generation: string; revision: number} | null>(null);
   const [message, setMessage] = useState<MessageKey | null>(null);
   const [undoError, setUndoError] = useState("");
   const [undoBusy, setUndoBusy] = useState(false);
@@ -1116,6 +1118,7 @@ function LinkForm({
           setLastLinked({
             id: selected,
             label: option?.selectedLabel ?? option?.label ?? selected,
+            referenceName: option?.referenceName,
             generation: confirmation.generation,
             revision: latestDetailRequest(),
           });
@@ -1156,7 +1159,7 @@ function LinkForm({
           <span className={message === "connect.stale" ? "form-error" : "form-ok"} role="status">{message ? t(message) : ""}</span>
           {canUndo && (
             <button type="button" className="secondary" disabled={undoBusy || linkBusy}
-              onClick={() => void undo()}>{t("connect.undo")}: {lastLinked.label}</button>
+              onClick={() => void undo()}>{t("connect.undo")}: {lastLinked.referenceName ? referenceTypeName(lastLinked.referenceName, getLang()) : lastLinked.label}</button>
           )}
           <span className="form-error" role="alert">{undoError}</span>
         </div>
