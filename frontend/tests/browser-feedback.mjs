@@ -32,6 +32,8 @@ const labels = {
     required: "Obavezno polje", undo: "Poništi povezivanje",
     instrumentLinked: "Uspešno ste povezali instrument",
     undone: "Uspešno ste poništili povezivanje",
+    remove: "Ukloni", yesRemove: "Da, ukloni", analysisLinked: "Uspešno ste povezali analizu",
+    linkOrganism: "Poveži organizam", linkResearcher: "Poveži istraživača", researcher: "Istraživač",
   },
   en: {
     contribute: "Add & connect", createInstitution: "Create institution",
@@ -51,12 +53,15 @@ const labels = {
     required: "Required field", undo: "Undo link",
     instrumentLinked: "Instrument linked successfully",
     undone: "Link removed successfully",
+    remove: "Remove", yesRemove: "Yes, remove", analysisLinked: "Analysis linked successfully",
+    linkOrganism: "Link organism", linkResearcher: "Link researcher", researcher: "Researcher",
   },
 };
 
 try {
   const type = await api("/catalog/instrument-types", "POST", { name: "Browser PCR system" });
   const analysisType = await api("/catalog/analysis-types", "POST", { name: "Browser PCR analysis" });
+  await api("/catalog/instrument-types", "POST", { name: "Real-Time PCR System" });
   for (const [lang, t] of Object.entries(labels)) {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -109,6 +114,10 @@ try {
 
     await dialog.getByRole("button", { name: new RegExp(t.addInstrument) }).click();
     const typeInput = dialog.getByRole("combobox", { name: t.instrumentType, exact: true });
+    await button(dialog, t.createInstrument).click();
+    assert.equal(await typeInput.evaluate(el => el.validationMessage), t.required);
+    await typeInput.fill("realnom vremenu");
+    await dialog.getByRole("option").filter({ hasText: "Real-Time PCR System" }).waitFor();
     await typeInput.fill("Digital PCR instrument");
     await dialog.getByRole("option").filter({ hasText: "Digital PCR instrument" }).waitFor();
     await choose(dialog, t.instrumentType, type.name);
@@ -122,6 +131,8 @@ try {
     assert.ok(modelOptions.length >= 90);
     await dialog.getByLabel(t.displayName, { exact: true }).fill(instrumentName);
     await dialog.getByLabel(t.manufacturer, { exact: true }).fill("Browser-Maker");
+    assert.ok((await dialog.getByLabel(t.model, { exact: true }).evaluate(el =>
+      Array.from(el.list.options, item => item.value))).includes("Haier Biomedical DW-86L728J"));
     await dialog.getByLabel(t.model, { exact: true }).fill("Browser-Model");
     await button(dialog, t.createInstrument).click();
     await heading(instrumentName);
@@ -154,6 +165,14 @@ try {
     await choose(linkForm, t.instrument, instrumentName);
     await button(linkForm, t.linkInstrument).click();
     await dialog.locator(".link-row").filter({ hasText: instrumentName }).waitFor();
+    const linkedRow = dialog.locator(".link-entry").filter({ hasText: instrumentName });
+    await button(linkedRow, t.remove).click();
+    await button(linkedRow, t.yesRemove).click();
+    await linkedRow.waitFor({ state: "hidden" });
+    await button(dialog, t.undo).waitFor({ state: "hidden" });
+    await choose(linkForm, t.instrument, instrumentName);
+    await button(linkForm, t.linkInstrument).click();
+    await linkedRow.waitFor();
     await api("/catalog/institution-analyses/" + offering.id, "PATCH", { availability: "limited" });
     await close();
     await openRecord(analysisName);
@@ -170,6 +189,13 @@ try {
     await heading(organismName);
     const organism = (await api("/catalog/microorganisms")).find(row => row.scientific_name === organismName);
     assert.ok((await api("/capabilities/filter-options")).microorganisms.some(row => row.id === organism.id));
+    await choose(dialog, t.analysis, analysisName);
+    await button(dialog, t.connectAnalysis).click();
+    await dialog.locator(".link-row").filter({ hasText: analysisName }).waitFor();
+    await dialog.getByText(t.analysisLinked, { exact: true }).waitFor();
+    await button(dialog, t.undo).click();
+    await dialog.getByText(t.undone, { exact: true }).waitFor();
+    await dialog.locator(".link-row").filter({ hasText: analysisName }).waitFor({ state: "hidden" });
     await choose(dialog, t.analysis, analysisName);
     await button(dialog, t.connectAnalysis).click();
     await dialog.locator(".link-row").filter({ hasText: analysisName }).waitFor();
@@ -206,6 +232,25 @@ try {
     await button(dialog, t.save).click();
     await dialog.locator(".detail-edit").waitFor();
     assert.deepEqual((await api("/catalog/researchers/" + person.id)).keywords, ["Microbiology"]);
+    await close();
+    await openRecord(analysisName);
+    const targetRow = dialog.locator(".link-entry").filter({ hasText: organismName });
+    await button(targetRow, t.remove).click();
+    await button(targetRow, t.yesRemove).click();
+    await targetRow.waitFor({ state: "hidden" });
+    const targetForm = dialog.locator("form.card-form").filter({ has: page.getByRole("button", { name: t.linkOrganism, exact: true }) });
+    await choose(targetForm, t.target, organismName);
+    await button(targetForm, t.linkOrganism).click();
+    await targetRow.waitFor();
+    await button(dialog, t.undo).click();
+    await targetRow.waitFor({ state: "hidden" });
+    const researcherForm = dialog.locator("form.card-form").filter({ has: page.getByRole("button", { name: t.linkResearcher, exact: true }) });
+    await choose(researcherForm, t.researcher, researcherName);
+    await researcherForm.locator("select").selectOption("contact");
+    await button(researcherForm, t.linkResearcher).click();
+    await dialog.locator(".link-row").filter({ hasText: researcherName }).waitFor();
+    await button(dialog, t.undo).click();
+    await dialog.locator(".link-row").filter({ hasText: researcherName }).waitFor({ state: "hidden" });
     await close();
     await context.close();
     console.log("Browser acceptance PASS:", lang);
