@@ -19,7 +19,7 @@ export function fold(text: string): string {
 }
 
 /** A value that can be chosen: a record id, or for the city its name. */
-export type Choice = { id: number | string; label: string };
+export type Choice = { id: number | string; label: string; selectedLabel?: string };
 
 /** Every option matching the query, ranked: whole-label prefixes first, then word prefixes, then anywhere. */
 export function suggest<T extends Choice>(options: T[], query: string): T[] {
@@ -83,7 +83,8 @@ export function SearchSelect({
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const selectedLabel = options.find((item) => String(item.id) === value)?.label ?? "";
+  const selected = options.find((item) => String(item.id) === value);
+  const selectedLabel = selected?.selectedLabel ?? selected?.label ?? "";
 
   const [text, setText] = useState(selectedLabel);
   const [open, setOpen] = useState(false);
@@ -124,7 +125,7 @@ export function SearchSelect({
   }, [active, open]);
 
   const choose = (item: Choice) => {
-    setText(item.label);
+    setText(item.selectedLabel ?? item.label);
     setOpen(false);
     onChange(String(item.id));
   };
