@@ -44,6 +44,8 @@ const labels = {
     instrumentLinked: "Uspešno ste povezali instrument",
     organismLinked: "Uspešno ste povezali mikroorganizam", researcherLinked: "Uspešno ste povezali istraživača",
     compactType: "Aparat za PCR u realnom vremenu (real-time PCR)",
+    newType: "+ Dodajte tip", newTypeName: "Naziv novog tipa", saveType: "Dodaj tip",
+    duplicateType: "Ovaj tip već postoji kao Real-Time PCR System. Izaberite postojeći tip.", cancel: "Otkaži",
     undone: "Uspešno ste poništili povezivanje",
     remove: "Ukloni", yesRemove: "Da, ukloni", analysisLinked: "Uspešno ste povezali analizu",
     linkOrganism: "Poveži organizam", linkResearcher: "Poveži istraživača", researcher: "Istraživač",
@@ -67,6 +69,8 @@ const labels = {
     instrumentLinked: "Instrument linked successfully",
     organismLinked: "Microorganism linked successfully", researcherLinked: "Researcher linked successfully",
     compactType: "Real-time PCR instrument",
+    newType: "+ Add type", newTypeName: "New type name", saveType: "Add type",
+    duplicateType: "This type already exists as Real-Time PCR System. Select the existing type.", cancel: "Cancel",
     undone: "Link removed successfully",
     remove: "Remove", yesRemove: "Yes, remove", analysisLinked: "Analysis linked successfully",
     linkOrganism: "Link organism", linkResearcher: "Link researcher", researcher: "Researcher",
@@ -143,6 +147,16 @@ try {
     await dialog.getByRole("option").filter({ hasText: "Real-Time PCR System" }).waitFor();
     await typeInput.fill("Digital PCR instrument");
     await dialog.getByRole("option").filter({ hasText: "Digital PCR instrument" }).waitFor();
+    await typeInput.press("Escape");
+    const typeCount = (await api("/catalog/instrument-types")).length;
+    await button(dialog, t.newType).click();
+    const newTypeName = dialog.getByLabel(t.newTypeName, { exact: true });
+    await newTypeName.fill("Aparat za PCR u realnom vremenu (real-time PCR)");
+    await dialog.getByText(t.duplicateType, { exact: true }).waitFor();
+    assert.ok(await button(dialog, t.saveType).isDisabled());
+    await newTypeName.press("Enter");
+    assert.equal((await api("/catalog/instrument-types")).length, typeCount);
+    await button(dialog, t.cancel).click();
     await choose(dialog, t.instrumentType, type.name);
     const manufacturerOptions = await dialog.getByLabel(t.manufacturer, { exact: true }).evaluate(el =>
       Array.from(el.list.options, item => item.value));
