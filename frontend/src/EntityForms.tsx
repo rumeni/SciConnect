@@ -871,8 +871,10 @@ export function AnalysisLinks({
   catalogs,
   onLinked,
   detailRevision,
+  latestDetailRequest,
 }: {
   detailRevision: number;
+  latestDetailRequest: () => number;
   analysisId: number;
   institutionId: number;
   /** Ids already connected, which are not offered again. */
@@ -911,6 +913,7 @@ export function AnalysisLinks({
         successKey="connect.instrument.done"
         linkedIds={linked.instruments}
         detailRevision={detailRevision}
+        latestDetailRequest={latestDetailRequest}
         onUndo={(id, generation) => api.unlinkInstrument(analysisId, Number(id), generation)}
         onChanged={onLinked}
       />
@@ -932,6 +935,7 @@ export function AnalysisLinks({
         successKey="connect.organism.done"
         linkedIds={linked.targets}
         detailRevision={detailRevision}
+        latestDetailRequest={latestDetailRequest}
         onUndo={(id, generation) => api.unlinkTarget(analysisId, Number(id), generation)}
         onChanged={onLinked}
       />
@@ -955,6 +959,7 @@ export function AnalysisLinks({
         successKey="connect.researcher.done"
         linkedIds={linked.researchers}
         detailRevision={detailRevision}
+        latestDetailRequest={latestDetailRequest}
         onUndo={(id, generation) => api.unlinkResearcher(analysisId, Number(id), generation)}
         onChanged={onLinked}
       />
@@ -962,8 +967,9 @@ export function AnalysisLinks({
   );
 }
 
-export function MicroorganismLinks({organismId, linked, catalogs, onLinked, detailRevision}: {
+export function MicroorganismLinks({organismId, linked, catalogs, onLinked, detailRevision, latestDetailRequest}: {
   detailRevision: number;
+  latestDetailRequest: () => number;
   organismId: number;
   linked: number[];
   catalogs: Catalogs;
@@ -987,6 +993,7 @@ export function MicroorganismLinks({organismId, linked, catalogs, onLinked, deta
       successKey="connect.targetAnalysis.done"
       linkedIds={linked}
       detailRevision={detailRevision}
+        latestDetailRequest={latestDetailRequest}
       onUndo={(id, generation) => api.unlinkTarget(Number(id), organismId, generation)}
       onChanged={onLinked}
     />
@@ -1009,6 +1016,7 @@ function LinkForm({
   successKey,
   linkedIds,
   detailRevision,
+  latestDetailRequest,
 }: {
   title: string;
   hint: string;
@@ -1025,13 +1033,14 @@ function LinkForm({
   successKey: MessageKey;
   linkedIds: number[];
   detailRevision: number;
+  latestDetailRequest: () => number;
   onChanged: () => void;
 }) {
   const t = useT();
   const [selected, setSelected] = useState("");
   const [role, setRole] = useState(roles?.[0] ?? "");
 
-  const [lastLinked, setLastLinked] = useState<{id: string; generation: string; revision: number} | null>(null);
+  const [lastLinked, setLastLinked] = useState<{id: string; label: string; generation: string; revision: number} | null>(null);
   const [message, setMessage] = useState<MessageKey | null>(null);
   const [undoError, setUndoError] = useState("");
   const [undoBusy, setUndoBusy] = useState(false);
@@ -1099,7 +1108,14 @@ function LinkForm({
         setMessage(null);
         try {
           const confirmation = await onSubmit(selected, role);
-          setLastLinked({id: selected, generation: confirmation.generation, revision: detailRevision});
+          // Read the latest *started* request after the POST resolves. Any
+          // snapshot from that request or earlier may predate this mutation.
+          setLastLinked({
+            id: selected,
+            label: available.find(item => item.value === selected)?.label ?? selected,
+            generation: confirmation.generation,
+            revision: latestDetailRequest(),
+          });
           setMessage(successKey);
           setSelected("");
           return t(successKey);
@@ -1137,7 +1153,7 @@ function LinkForm({
           <span className={message === "connect.stale" ? "form-error" : "form-ok"} role="status">{message ? t(message) : ""}</span>
           {canUndo && (
             <button type="button" className="secondary" disabled={undoBusy || linkBusy}
-              onClick={() => void undo()}>{t("connect.undo")}</button>
+              onClick={() => void undo()}>{t("connect.undo")}: {lastLinked.label}</button>
           )}
           <span className="form-error" role="alert">{undoError}</span>
         </div>
