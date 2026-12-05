@@ -11,6 +11,8 @@ import { NearbyView } from "./NearbyView";
 import { mergeSearchPage, nextPageQuery } from "./searchPagination";
 import type { Role } from "./session";
 import { emptyFilters, SearchView, type Filters } from "./SearchView";
+import { referenceTypeLabel } from "./instrumentReference";
+import { getLang } from "./i18n";
 import {
   forgetLocation,
   hasBeenAsked,
@@ -214,6 +216,7 @@ export function Workspace({
             : name === "microorganism_ids"
               ? catalogs.microorganisms.find((item) => item.id === id)?.scientific_name
               : catalogs.researchers.find((item) => item.id === id)?.full_name;
+    if (found && name === "instrument_type_ids") return referenceTypeLabel(found, getLang());
     return found ?? `#${id}`;
   };
 
