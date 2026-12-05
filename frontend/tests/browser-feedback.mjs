@@ -156,7 +156,7 @@ try {
     assert.ok(await button(dialog, t.saveType).isDisabled());
     await newTypeName.press("Enter");
     assert.equal((await api("/catalog/instrument-types")).length, typeCount);
-    await button(dialog, t.cancel).click();
+    await button(dialog.locator(".type-select-new"), t.cancel).click();
     await choose(dialog, t.instrumentType, type.name);
     const manufacturerOptions = await dialog.getByLabel(t.manufacturer, { exact: true }).evaluate(el =>
       Array.from(el.list.options, item => item.value));
@@ -365,7 +365,9 @@ try {
       await switchLanguage(otherLang);
       // The submit button reads "Saving..." while the POST is pending.
       // Observe the translated field instead of waiting for the idle button.
-      await linkForm.getByRole("combobox", { name: other.instrument, exact: true }).waitFor();
+      // Do not use linkForm here: its original-language idle submit button
+      // is absent while saving and after switching the locale.
+      await dialog.locator(".panel-links").getByRole("combobox", { name: other.instrument, exact: true }).waitFor();
       releaseUnnamed();
       await dialog.getByText(other.instrumentLinked, { exact: true }).waitFor();
       await button(dialog, other.undo + ": " + other.compactType).waitFor();
