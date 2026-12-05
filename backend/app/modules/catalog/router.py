@@ -464,7 +464,10 @@ def link_instrument(
 )
 def link_target(db: DbSession, analysis_id: int, payload: AnalysisTargetLinkCreate) -> LinkAck:
     generation = _commit(
-        db, lambda: service.add_analysis_target(db, analysis_id, payload.microorganism_id).generation
+        db,
+        lambda: service.add_analysis_target(
+            db, analysis_id, payload.microorganism_id
+        ).generation,
     )
     return LinkAck(
         generation=generation,
