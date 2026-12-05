@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceInstrumentTypes, referenceTypeLabel } from "./instrumentReference";
+import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceInstrumentTypes, referenceTypeLabel, instrumentModelLabel } from "./instrumentReference";
 
 describe("curated instrument references", () => {
   it("contains the complete catalog independent of stored inventory", () => {
@@ -37,4 +37,9 @@ it("keeps stored reference types searchable in both languages including aliases"
   expect(referenceTypeLabel("Digital PCR instrument", "en")).toContain("Aparat za digitalni PCR");
   expect(referenceTypeLabel("Custom instrument", "sr")).toBe("Custom instrument");
   expect(mergeSuggestions(["Biomerieux"], referenceManufacturers)).toHaveLength(50);
+});
+
+it("does not repeat a model's manufacturer prefix", () => {
+  expect(instrumentModelLabel("Bio-Rad", "Bio-Rad T100")).toBe("Bio-Rad T100");
+  expect(instrumentModelLabel("Bio-Rad", "T100")).toBe("Bio-Rad T100");
 });
