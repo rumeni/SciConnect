@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceInstrumentTypes } from "./instrumentReference";
+import { mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceInstrumentTypes, referenceTypeLabel } from "./instrumentReference";
 
 describe("curated instrument references", () => {
   it("contains the complete catalog independent of stored inventory", () => {
@@ -27,4 +27,14 @@ describe("curated instrument references", () => {
     expect(names).not.toContain("Autoclave");
     expect(names).toHaveLength(27);
   });
+});
+
+it("keeps stored reference types searchable in both languages including aliases", () => {
+  const label = referenceTypeLabel("Real-Time PCR System", "sr");
+  expect(label).toContain("Aparat za PCR u realnom vremenu");
+  expect(label).toContain("Real-time PCR instrument");
+  expect(label).toContain("Real-Time PCR System");
+  expect(referenceTypeLabel("Digital PCR instrument", "en")).toContain("Aparat za digitalni PCR");
+  expect(referenceTypeLabel("Custom instrument", "sr")).toBe("Custom instrument");
+  expect(mergeSuggestions(["Biomerieux"], referenceManufacturers)).toHaveLength(50);
 });
