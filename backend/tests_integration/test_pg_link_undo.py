@@ -1,50 +1,54 @@
-"""An undo must remove only the relationship created by that request."""
+"""Conditional undo contract and real PostgreSQL concurrency tests."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
 
-
-def _create(client, path, payload):
-    response = client.post("/api/v1/" + path, json=payload)
-    assert response.status_code == 201, response.text
-    return response.json()
+from tests_integration.link_undo_cases import check_stale_undo, make_relationship
 
 
 @pytest.mark.parametrize("kind", ["instruments", "targets", "researchers"])
 def test_stale_undo_preserves_recreated_link(client: TestClient, kind):
-    inst = _create(client, "catalog/institutions", {
-        "name": "Undo lab", "city": "Nis", "country": "Serbia",
-    })
-    typ = _create(client, "catalog/analysis-types", {"name": "Analysis"})
-    analysis = _create(client, "catalog/institution-analyses", {
-        "institution_id": inst["id"], "analysis_type_id": typ["id"],
-    })
-    if kind == "instruments":
-        it = _create(client, "catalog/instrument-types", {"name": "PCR"})
-        entity = _create(client, "catalog/institution-instruments", {
-            "institution_id": inst["id"], "instrument_type_id": it["id"],
-        })
-        payload = {"institution_instrument_id": entity["id"], "usage": "required"}
-    elif kind == "targets":
-        entity = _create(client, "catalog/microorganisms", {"scientific_name": "Organism"})
-        payload = {"microorganism_id": entity["id"]}
-    else:
-        entity = _create(client, "catalog/researchers", {
-            "institution_id": inst["id"], "full_name": "Person",
-        })
-        payload = {"researcher_id": entity["id"], "role": "lead"}
+    check_stale_undo(client, kind)
 
-    path = f"institution-analyses/{analysis['id']}/{kind}"
-    url = f"/api/v1/{path}/{entity['id']}"
-    first = _create(client, path, payload)["generation"]
-    assert len(first) == 32
-    assert client.delete(url).status_code == 200
-    if kind == "researchers":
-        payload["role"] = "contact"
-    second = _create(client, path, payload)["generation"]
-    assert first != second
-    assert client.delete(url, params={"generation": first}).status_code == 409
+
+def test_stale_undo_preserves_recreated_researcher_with_same_role(client: TestClient):
+    check_stale_undo(client, "researchers", changed_role=False)
+
+
+@pytest.mark.parametrize("kind", ["instruments", "targets", "researchers"])
+def test_legacy_null_generation_is_never_undone(client: TestClient, pg_engine: Engine, kind):
+    path, url, payload = make_relationship(client, kind)
+    response = client.post("/api/v1/" + path, json=payload)
+    assert response.status_code == 201
+    generation = response.json()["generation"]
+    table = {
+        "instruments": "institution_analysis_instruments",
+        "targets": "institution_analysis_targets",
+        "researchers": "institution_analysis_researchers",
+    }[kind]
+    with pg_engine.begin() as conn:
+        conn.execute(text(f"UPDATE {table} SET generation = NULL WHERE generation = :token"),
+                     {"token": generation})
+    assert client.delete(url, params={"generation": generation}).status_code == 409
     assert client.post("/api/v1/" + path, json=payload).status_code == 409
-    assert client.delete(url, params={"generation": second}).status_code == 200
-    assert client.delete(url, params={"generation": second}).status_code == 409
-    assert client.delete(url, params={"generation": ""}).status_code == 422
+    assert client.delete(url).status_code == 200
+
+
+def test_concurrent_undo_only_one_succeeds(client: TestClient):
+    path, url, payload = make_relationship(client, "instruments")
+    response = client.post("/api/v1/" + path, json=payload)
+    assert response.status_code == 201
+    generation = response.json()["generation"]
+    barrier = Barrier(2, timeout=10)
+
+    def undo():
+        barrier.wait()
+        return client.delete(url, params={"generation": generation}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(undo) for _ in range(2)]
+        assert sorted(request.result(timeout=15) for request in requests) == [200, 409]
