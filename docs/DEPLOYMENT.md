@@ -268,3 +268,15 @@ prepoznaje stare demo identifikatore. Migracija 09 normalizuje i www ORCID URL-o
 uključujući baze na kojima je već primenjena migracija 07 ili 08. Ako pronađe
 identične ORCID identitete, migracija se zaustavlja bez spajanja zapisa; operater
 mora da proveri prijavljene ID-jeve pre ponovnog pokretanja.
+
+
+### Referentni predlozi instrumenata (5. decembar 2026.)
+
+Lista koju je dostavio katalog tim (50 proizvođača, 30 dvojezičnih tipova i
+90 modela) nalazi se u `frontend/src/instrumentReference.ts`. Ne zavisi od
+seed podataka niti predstavlja fizičke instrumente neke ustanove. Predlozi se
+spajaju sa postojećim vrednostima; slobodan unos ostaje dostupan. Izbor novog
+referentnog tipa otvara postojeći obrazac za dodavanje tipa, uz eksplicitnu
+potvrdu administratora. Svi modeli su dostupni nezavisno od proizvođača/tipa.
+Ova lista ostaje dostupna i nakon čišćenja demo podataka. Pre čišćenja koristiti
+postojeći dry-run i proverenu rezervnu kopiju; izmene ne pokreću čišćenje.
