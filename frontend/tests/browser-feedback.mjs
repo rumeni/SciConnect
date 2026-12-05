@@ -320,10 +320,41 @@ try {
     await unnamedPicker.fill("realnom vremenu");
     await linkForm.getByRole("option").filter({ hasText: "Real-Time PCR System" }).click();
     assert.equal(await unnamedPicker.inputValue(), t.compactType);
-    await button(linkForm, t.linkInstrument).click();
-    await dialog.locator(".link-row").filter({ hasText: "Real-Time PCR System" }).waitFor();
-    await undoFor(t.compactType).click();
-    await dialog.locator(".link-row").filter({ hasText: "Real-Time PCR System" }).waitFor({ state: "hidden" });
+    // Switch locale while the POST is held and again after Undo is visible.
+    // The header is behind the modal overlay, so invoke its real language
+    // button programmatically without closing the panel and losing its state.
+    const otherLang = lang === "sr" ? "en" : "sr";
+    const other = labels[otherLang];
+    const switchLanguage = code => page.locator('.lang-switch button[lang="' + code + '"]')
+      .evaluate(button => button.click());
+    const unnamedLinkURL = "**/api/v1/institution-analyses/" + offering.id + "/instruments";
+    let releaseUnnamed;
+    const unnamedGate = new Promise(resolve => { releaseUnnamed = resolve; });
+    await page.route(unnamedLinkURL, async route => {
+      if (route.request().method() === "POST") await unnamedGate;
+      await route.continue();
+    });
+    try {
+      const submitted = page.waitForRequest(request =>
+        request.method() === "POST" && new URL(request.url()).pathname.endsWith(
+          "/institution-analyses/" + offering.id + "/instruments"));
+      await button(linkForm, t.linkInstrument).click();
+      await submitted;
+      await switchLanguage(otherLang);
+      await button(dialog, other.linkInstrument).waitFor();
+      releaseUnnamed();
+      await dialog.getByText(other.instrumentLinked, { exact: true }).waitFor();
+      await button(dialog, other.undo + ": " + other.compactType).waitFor();
+      await dialog.locator(".link-row").filter({ hasText: "Real-Time PCR System" }).waitFor();
+      await switchLanguage(lang);
+      await undoFor(t.compactType).waitFor();
+      await button(dialog, other.undo + ": " + other.compactType).waitFor({ state: "hidden" });
+      await undoFor(t.compactType).click();
+      await dialog.locator(".link-row").filter({ hasText: "Real-Time PCR System" }).waitFor({ state: "hidden" });
+    } finally {
+      releaseUnnamed();
+      await page.unroute(unnamedLinkURL);
+    }
 
     // Hold a GET snapshot taken after A but before B; allow it to finish
     // while B's POST is pending. The old GET must not erase B's undo token.
