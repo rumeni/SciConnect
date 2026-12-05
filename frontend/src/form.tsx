@@ -1,4 +1,4 @@
-import { FormEvent, ReactNode, useId, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useT } from "./i18n";
 
 /** The asterisk is visual; native required semantics are exposed by the input. */
@@ -28,10 +28,15 @@ export function Select({
   disabled?: boolean;
 }) {
   const t = useT();
+  const field = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    field.current?.setCustomValidity(required && !value ? t("common.requiredField") : "");
+  }, [required, value, t]);
   return (
     <label>
       <FieldLabel label={label} required={required} />
       <select
+        ref={field}
         aria-label={label}
         value={value}
         required={required}
@@ -79,10 +84,15 @@ export function Input({
 }) {
   const listId = useId();
   const t = useT();
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    field.current?.setCustomValidity(required && !value ? t("common.requiredField") : "");
+  }, [required, value, t]);
   return (
     <label>
       <FieldLabel label={label} required={required} />
       <input
+        ref={field}
         aria-label={label}
         list={suggestions ? listId : undefined}
         type={type}
@@ -164,11 +174,8 @@ export function CreateForm({
           {busy ? t("common.saving") : submitLabel}
         </button>
         {actions}
-        {status && (status.kind === "error" || showSuccess) && (
-          <span role={status.kind === "ok" ? "status" : "alert"} className={status.kind === "ok" ? "form-ok" : "form-error"}>
-            {status.message}
-          </span>
-        )}
+        {showSuccess && <span role="status" className="form-ok">{status?.kind === "ok" ? status.message : ""}</span>}
+        <span role="alert" className="form-error">{status?.kind === "error" ? status.message : ""}</span>
       </div>
     </form>
   );
