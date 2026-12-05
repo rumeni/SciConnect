@@ -1,6 +1,11 @@
 import { FormEvent, ReactNode, useId, useState } from "react";
 import { useT } from "./i18n";
 
+/** The asterisk is visual; native required semantics are exposed by the input. */
+export function FieldLabel({label, required}: {label: string; required: boolean}) {
+  return <span>{label}{required && <span aria-hidden="true" style={{color: "#d32f2f"}}> *</span>}</span>;
+}
+
 export function Select({
   label,
   value,
@@ -25,12 +30,18 @@ export function Select({
   const t = useT();
   return (
     <label>
-      <span>{label}</span>
+      <FieldLabel label={label} required={required} />
       <select
         value={value}
         required={required}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
+        onInvalid={(event) => {
+          if (event.currentTarget.validity.valueMissing) event.currentTarget.setCustomValidity(t("common.requiredField"));
+        }}
+        onChange={(event) => {
+          event.currentTarget.setCustomValidity("");
+          onChange(event.target.value);
+        }}
       >
         {placeholder !== null && (
           <option value="">{placeholder ?? t("common.any")}</option>
@@ -66,9 +77,10 @@ export function Input({
   suggestions?: string[];
 }) {
   const listId = useId();
+  const t = useT();
   return (
     <label>
-      <span>{label}</span>
+      <FieldLabel label={label} required={required} />
       <input
         list={suggestions ? listId : undefined}
         type={type}
@@ -78,7 +90,13 @@ export function Input({
         min={min}
         max={max}
         step={step}
-        onChange={(event) => onChange(event.target.value)}
+        onInvalid={(event) => {
+          if (event.currentTarget.validity.valueMissing) event.currentTarget.setCustomValidity(t("common.requiredField"));
+        }}
+        onChange={(event) => {
+          event.currentTarget.setCustomValidity("");
+          onChange(event.target.value);
+        }}
       />
       {suggestions && <datalist id={listId}>{suggestions.map(value => <option key={value} value={value} />)}</datalist>}
     </label>
@@ -97,6 +115,8 @@ export function CreateForm({
   onDone,
   children,
   actions,
+  showSuccess = true,
+  disabled = false,
 }: {
   title: string;
   hint?: string;
@@ -106,6 +126,8 @@ export function CreateForm({
   children: ReactNode;
   /** Further buttons shown beside the submit button, such as a cancel. */
   actions?: ReactNode;
+  showSuccess?: boolean;
+  disabled?: boolean;
 }) {
   const t = useT();
   const [status, setStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
@@ -135,12 +157,12 @@ export function CreateForm({
       {hint && <p className="form-hint">{hint}</p>}
       <div className="form-grid">{children}</div>
       <div className="form-footer">
-        <button className="primary" type="submit" disabled={busy}>
+        <button className="primary" type="submit" disabled={busy || disabled}>
           {busy ? t("common.saving") : submitLabel}
         </button>
         {actions}
-        {status && (
-          <span className={status.kind === "ok" ? "form-ok" : "form-error"}>
+        {status && (status.kind === "error" || showSuccess) && (
+          <span role={status.kind === "ok" ? "status" : "alert"} className={status.kind === "ok" ? "form-ok" : "form-error"}>
             {status.message}
           </span>
         )}
