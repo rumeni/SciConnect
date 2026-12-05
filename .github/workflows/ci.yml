@@ -136,6 +136,10 @@ jobs:
             sleep 1
           done
           PLAYWRIGHT_MODULE=/tmp/sciconnect-browser-tools/node_modules/playwright/index.mjs node tests/browser-feedback.mjs
+      - name: Repeat browser acceptance against the same isolated database
+        working-directory: frontend
+        run: |
+          PLAYWRIGHT_MODULE=/tmp/sciconnect-browser-tools/node_modules/playwright/index.mjs node tests/browser-feedback.mjs
       - name: Print service logs on failure
         if: failure()
         run: |
