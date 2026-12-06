@@ -4,7 +4,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
-from sqlalchemy import Select, exists, func, select
+from sqlalchemy import Select, delete, exists, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.modules.catalog.geocoding import (
@@ -919,6 +919,22 @@ def _cities(names: Iterable[str]) -> list[str]:
 
 def _in_use(db: Session, statement) -> int:
     return db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+
+
+def undo_relationship(db: Session, model, analysis_id: int, entity_column, entity_id: int,
+                      generation: str) -> None:
+    """Delete only the exact instance created by the caller, atomically.
+
+    A replacement relationship (including an identical role) has a different
+    generation. Never fall back to an unconditional delete on mismatch.
+    """
+    result = db.execute(delete(model).where(
+        model.institution_analysis_id == analysis_id,
+        entity_column == entity_id,
+        model.generation == generation,
+    ))
+    if result.rowcount != 1:
+        raise ConflictError("Relationship changed; refresh before removing it")
 
 
 def remove_analysis_instrument(

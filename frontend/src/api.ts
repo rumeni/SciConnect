@@ -145,6 +145,10 @@ function patch<T>(path: string, payload: unknown): Promise<T> {
   });
 }
 
+export type LinkAck = { generation: string; institution_analysis_id: number; linked_id: number; detail: string };
+
+const undoQuery = (generation?: string) => generation === undefined ? "" : "?generation=" + encodeURIComponent(generation);
+
 export const api = {
   /**
    * Ask the server whether a key opens the catalog for writing. Sent before the
@@ -217,18 +221,18 @@ export const api = {
     patch<InstitutionAnalysis>(`/api/v1/catalog/institution-analyses/${id}`, payload),
 
   linkInstrument: (analysisId: number, payload: unknown) =>
-    post<unknown>(`/api/v1/institution-analyses/${analysisId}/instruments`, payload),
+    post<LinkAck>(`/api/v1/institution-analyses/${analysisId}/instruments`, payload),
   linkTarget: (analysisId: number, payload: unknown) =>
-    post<unknown>(`/api/v1/institution-analyses/${analysisId}/targets`, payload),
+    post<LinkAck>(`/api/v1/institution-analyses/${analysisId}/targets`, payload),
   linkResearcher: (analysisId: number, payload: unknown) =>
-    post<unknown>(`/api/v1/institution-analyses/${analysisId}/researchers`, payload),
+    post<LinkAck>(`/api/v1/institution-analyses/${analysisId}/researchers`, payload),
 
-  unlinkInstrument: (analysisId: number, instrumentId: number) =>
-    remove(`/api/v1/institution-analyses/${analysisId}/instruments/${instrumentId}`),
-  unlinkTarget: (analysisId: number, microorganismId: number) =>
-    remove(`/api/v1/institution-analyses/${analysisId}/targets/${microorganismId}`),
-  unlinkResearcher: (analysisId: number, researcherId: number) =>
-    remove(`/api/v1/institution-analyses/${analysisId}/researchers/${researcherId}`),
+  unlinkInstrument: (analysisId: number, instrumentId: number, generation?: string) =>
+    remove(`/api/v1/institution-analyses/${analysisId}/instruments/${instrumentId}${undoQuery(generation)}`),
+  unlinkTarget: (analysisId: number, microorganismId: number, generation?: string) =>
+    remove(`/api/v1/institution-analyses/${analysisId}/targets/${microorganismId}${undoQuery(generation)}`),
+  unlinkResearcher: (analysisId: number, researcherId: number, generation?: string) =>
+    remove(`/api/v1/institution-analyses/${analysisId}/researchers/${researcherId}${undoQuery(generation)}`),
 
   /** Delete a record. Institutions need `cascade` to take their contents too. */
   removeEntity: (ref: EntityRef, cascade = false) =>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
@@ -226,6 +227,10 @@ class InstitutionAnalysis(TimestampMixin, Base):
 class InstitutionAnalysisInstrument(Base):
     __tablename__ = "institution_analysis_instruments"
 
+    # Each API-created relationship has its own immutable undo generation.
+    # Legacy/imported rows may have no generation and cannot be conditionally undone.
+    generation: Mapped[str | None] = mapped_column(String(32), default=lambda: uuid4().hex)
+
     institution_analysis_id: Mapped[int] = mapped_column(primary_key=True)
     institution_instrument_id: Mapped[int] = mapped_column(primary_key=True)
     institution_id: Mapped[int] = mapped_column(nullable=False)
@@ -273,6 +278,10 @@ class Microorganism(TimestampMixin, Base):
 class InstitutionAnalysisTarget(Base):
     __tablename__ = "institution_analysis_targets"
 
+    # Each API-created relationship has its own immutable undo generation.
+    # Legacy/imported rows may have no generation and cannot be conditionally undone.
+    generation: Mapped[str | None] = mapped_column(String(32), default=lambda: uuid4().hex)
+
     institution_analysis_id: Mapped[int] = mapped_column(
         ForeignKey("institution_analyses.id", ondelete="CASCADE"), primary_key=True
     )
@@ -319,6 +328,10 @@ class Researcher(TimestampMixin, Base):
 
 class InstitutionAnalysisResearcher(Base):
     __tablename__ = "institution_analysis_researchers"
+
+    # Each API-created relationship has its own immutable undo generation.
+    # Legacy/imported rows may have no generation and cannot be conditionally undone.
+    generation: Mapped[str | None] = mapped_column(String(32), default=lambda: uuid4().hex)
 
     institution_analysis_id: Mapped[int] = mapped_column(primary_key=True)
     researcher_id: Mapped[int] = mapped_column(primary_key=True)

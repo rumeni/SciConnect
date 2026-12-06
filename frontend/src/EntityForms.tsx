@@ -5,19 +5,19 @@
  * it creates a new one. `onSaved` receives the record that now exists, so the
  * panel can move on to it and to what it needs next.
  */
-import { KeyboardEvent, useId, useState } from "react";
-import { api } from "./api";
+import { KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { api, ApiError, type LinkAck } from "./api";
 import { institutionOptionLabel } from "./adminCatalog";
 import { SearchSelect } from "./choices";
-import { CreateForm, Input, Select } from "./form";
-import { useT, type MessageKey, type Translate } from "./i18n";
+import { CreateForm, FieldLabel, Input, Select } from "./form";
+import { getLang, useT, type MessageKey, type Translate } from "./i18n";
+import { matchingInstrumentType, mergeSuggestions, missingReferenceTypes, referenceManufacturers, referenceModels, referenceTypeLabel, referenceTypeName } from "./instrumentReference";
 import { PinMap } from "./LocationMap";
 import type { Catalogs, CatalogItem, EntityRef, InstitutionDetailView } from "./types";
 
 const blank = (value: string) => (value.trim() === "" ? null : value.trim());
 const text = (value: string | null | undefined) => value ?? "";
 
-const uniqueSuggestions = (values: string[]) => [...new Map(values.map(v => v.trim()).filter(Boolean).map(v => [v.toLowerCase(), v] as const)).values()].sort((a, b) => a.localeCompare(b));
 
 /** A stored status value in the tab's language; unknown values are shown as stored. */
 export function statusLabel(t: Translate, value: string): string {
@@ -403,6 +403,7 @@ export function InstrumentForm({
       <TypeSelect
         label={t("manage.field.instrumentType")}
         types={catalogs.instrumentTypes}
+        referenceTypes
         value={typeId}
         onChange={setTypeId}
         create={(payload) => api.createInstrumentType(payload)}
@@ -417,10 +418,10 @@ export function InstrumentForm({
         label={t("manage.field.manufacturer")}
         value={manufacturer}
         onChange={setManufacturer}
-        suggestions={uniqueSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.manufacturer ?? ""))}
+        suggestions={mergeSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.manufacturer ?? ""), referenceManufacturers)}
       />
       <Input label={t("manage.field.model")} value={model} onChange={setModel}
-        suggestions={uniqueSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].filter(i => (i.manufacturer ?? "").trim().toLowerCase() === manufacturer.trim().toLowerCase() && String(i.instrument_type_id) === typeId).map(i => i.model ?? ""))} />
+        suggestions={mergeSuggestions([...catalogs.institutionInstruments, ...(catalogs.instrumentCatalog ?? [])].map(i => i.model ?? ""), referenceModels)} />
       <Select
         label={t("manage.field.status")}
         value={status}
@@ -742,8 +743,10 @@ function TypeSelect({
   create,
   onChanged,
   addLabel,
+  referenceTypes = false,
 }: {
   label: string;
+  referenceTypes?: boolean;
   addLabel?: string;
   types: CatalogItem[];
   value: string;
@@ -759,9 +762,18 @@ function TypeSelect({
   // A type just created is offered before the catalog refresh brings it back.
   const [fresh, setFresh] = useState<CatalogItem[]>([]);
   const offered = [...types, ...fresh.filter((item) => !types.some((type) => type.id === item.id))];
+  const references = referenceTypes ? missingReferenceTypes(offered) : [];
+  const newTypeField = useRef<HTMLInputElement>(null);
+  const matchingType = referenceTypes && name.trim() ? matchingInstrumentType(name, offered) : undefined;
 
   const save = async () => {
-    if (!name.trim()) return;
+    if (busy) return;
+    if (!name.trim()) {
+      newTypeField.current?.setCustomValidity(t("common.requiredField"));
+      newTypeField.current?.reportValidity();
+      return;
+    }
+    if (matchingType) return; // Reuse the existing type, not a second alias ID.
     setBusy(true);
     setError("");
     try {
@@ -796,25 +808,53 @@ function TypeSelect({
       <SearchSelect
         label={label}
         value={value}
-        onChange={onChange}
+        onChange={(id) => {
+          if (busy) return;
+          const suggested = references.find(item => id === "reference:" + item.name);
+          if (suggested) {
+            onChange("");
+            setName(suggested.name);
+            setAdding(true);
+            setError("");
+          } else {
+            onChange(id);
+            setAdding(false);
+          }
+        }}
         placeholder={t("manage.pick.type")}
-        options={offered.map((item) => ({ id: item.id, label: item.name }))}
+        options={[
+          ...offered.map((item) => ({ id: String(item.id), label: referenceTypes ? referenceTypeLabel(item.name, getLang()) : item.name, selectedLabel: referenceTypes ? referenceTypeName(item.name, getLang()) : item.name })),
+          ...references.map(item => ({
+            id: "reference:" + item.name,
+            label: referenceTypeLabel(item.name, getLang()),
+            selectedLabel: referenceTypeName(item.name, getLang()),
+          })),
+        ]}
         required
       />
       {adding ? (
         <div className="type-select-new">
           <label>
-            <span>{t("panel.newTypeName")}</span>
+            <FieldLabel label={t("panel.newTypeName")} required />
             <input
+              ref={newTypeField}
+              aria-label={t("panel.newTypeName")}
+              required
               value={name}
               autoFocus
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => { event.currentTarget.setCustomValidity(""); setName(event.target.value); }}
+              onInvalid={(event) => { if (!name.trim()) event.currentTarget.setCustomValidity(t("common.requiredField")); }}
               onKeyDown={onKey}
             />
           </label>
-          <button type="button" className="primary" disabled={busy} onClick={() => void save()}>
+          <button type="button" className="primary" disabled={busy || !!matchingType} onClick={() => void save()}>
             {busy ? t("common.saving") : t("panel.addType")}
           </button>
+          {matchingType && (
+            <span role="status" className="form-error">
+              {t("panel.typeAlreadyExists", {name: matchingType.name})}
+            </span>
+          )}
           <button type="button" className="secondary" onClick={() => setAdding(false)}>
             {t("common.cancel")}
           </button>
@@ -838,7 +878,11 @@ export function AnalysisLinks({
   linked,
   catalogs,
   onLinked,
+  detailRevision,
+  latestDetailRequest,
 }: {
+  detailRevision: number;
+  latestDetailRequest: () => number;
   analysisId: number;
   institutionId: number;
   /** Ids already connected, which are not offered again. */
@@ -865,7 +909,10 @@ export function AnalysisLinks({
         submitLabel={t("connect.instrument.submit")}
         options={instruments.map((item) => ({
           value: String(item.id),
-          label: item.display_name || typeName(item.instrument_type_id),
+          label: item.display_name || referenceTypeLabel(typeName(item.instrument_type_id), getLang()),
+          selectedLabel: item.display_name || referenceTypeName(typeName(item.instrument_type_id), getLang()),
+          // Keep the untranslated type identity for Undo, even after the option disappears.
+          referenceName: item.display_name ? undefined : typeName(item.instrument_type_id),
         }))}
         optionLabel={t("search.instrument")}
         optionPlaceholder={t("manage.pick.instrument")}
@@ -873,8 +920,12 @@ export function AnalysisLinks({
         onSubmit={(id) =>
           api
             .linkInstrument(analysisId, { institution_instrument_id: Number(id), usage: "required" })
-            .then(() => t("connect.instrument.done"))
         }
+        successKey="connect.instrument.done"
+        linkedIds={linked.instruments}
+        detailRevision={detailRevision}
+        latestDetailRequest={latestDetailRequest}
+        onUndo={(id, generation) => api.unlinkInstrument(analysisId, Number(id), generation)}
         onChanged={onLinked}
       />
       <LinkForm
@@ -891,8 +942,12 @@ export function AnalysisLinks({
         onSubmit={(id) =>
           api
             .linkTarget(analysisId, { microorganism_id: Number(id) })
-            .then(() => t("connect.organism.done"))
         }
+        successKey="connect.organism.done"
+        linkedIds={linked.targets}
+        detailRevision={detailRevision}
+        latestDetailRequest={latestDetailRequest}
+        onUndo={(id, generation) => api.unlinkTarget(analysisId, Number(id), generation)}
         onChanged={onLinked}
       />
       <LinkForm
@@ -911,15 +966,21 @@ export function AnalysisLinks({
         onSubmit={(id, role) =>
           api
             .linkResearcher(analysisId, { researcher_id: Number(id), role })
-            .then(() => t("connect.researcher.done"))
         }
+        successKey="connect.researcher.done"
+        linkedIds={linked.researchers}
+        detailRevision={detailRevision}
+        latestDetailRequest={latestDetailRequest}
+        onUndo={(id, generation) => api.unlinkResearcher(analysisId, Number(id), generation)}
         onChanged={onLinked}
       />
     </div>
   );
 }
 
-export function MicroorganismLinks({organismId, linked, catalogs, onLinked}: {
+export function MicroorganismLinks({organismId, linked, catalogs, onLinked, detailRevision, latestDetailRequest}: {
+  detailRevision: number;
+  latestDetailRequest: () => number;
   organismId: number;
   linked: number[];
   catalogs: Catalogs;
@@ -939,7 +1000,12 @@ export function MicroorganismLinks({organismId, linked, catalogs, onLinked}: {
       optionLabel={t("search.analysis")}
       optionPlaceholder={t("manage.pick.analysis")}
       emptyMessage={t("connect.targetAnalysis.empty")}
-      onSubmit={id => api.linkTarget(Number(id), {microorganism_id: organismId}).then(() => t("connect.organism.done"))}
+      onSubmit={id => api.linkTarget(Number(id), {microorganism_id: organismId})}
+      successKey="connect.targetAnalysis.done"
+      linkedIds={linked}
+      detailRevision={detailRevision}
+        latestDetailRequest={latestDetailRequest}
+      onUndo={(id, generation) => api.unlinkTarget(Number(id), organismId, generation)}
       onChanged={onLinked}
     />
   );
@@ -956,44 +1022,120 @@ function LinkForm({
   roles,
   roleLabel,
   onSubmit,
+  onUndo,
   onChanged,
+  successKey,
+  linkedIds,
+  detailRevision,
+  latestDetailRequest,
 }: {
   title: string;
   hint: string;
   submitLabel: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; selectedLabel?: string; referenceName?: string }[];
   optionLabel: string;
   optionPlaceholder: string;
   emptyMessage: string;
   /** The values the API expects, which are never translated. */
   roles?: string[];
   roleLabel?: string;
-  onSubmit: (id: string, role: string) => Promise<string>;
+  onSubmit: (id: string, role: string) => Promise<LinkAck>;
+  onUndo: (id: string, generation: string) => Promise<unknown>;
+  successKey: MessageKey;
+  linkedIds: number[];
+  detailRevision: number;
+  latestDetailRequest: () => number;
   onChanged: () => void;
 }) {
   const t = useT();
   const [selected, setSelected] = useState("");
   const [role, setRole] = useState(roles?.[0] ?? "");
 
-  if (choices.length === 0) {
-    return (
-      <div className="card-form">
-        <h3>{title}</h3>
-        <p className="empty">{emptyMessage}</p>
-      </div>
-    );
-  }
+  const [lastLinked, setLastLinked] = useState<{id: string; label: string; referenceName?: string; generation: string; revision: number} | null>(null);
+  const [message, setMessage] = useState<MessageKey | null>(null);
+  const [undoError, setUndoError] = useState("");
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const busyRef = useRef(false);
+  const linked = lastLinked && linkedIds.includes(Number(lastLinked.id));
+  const optimistic = lastLinked && detailRevision <= lastLinked.revision;
+  const available = choices.filter(item => !optimistic || item.value !== lastLinked?.id);
+  const canUndo = lastLinked && (optimistic || linked) && /^[0-9a-f]{32}$/.test(lastLinked.generation);
+
+  useEffect(() => {
+    if (lastLinked && !optimistic && !linked) {
+      setLastLinked(null);
+      setMessage(previous => previous === successKey ? null : previous);
+    }
+  }, [lastLinked, optimistic, linked, successKey]);
+
+  const undo = async () => {
+    if (!lastLinked || !canUndo || busyRef.current) return;
+    busyRef.current = true;
+    setUndoBusy(true);
+    setUndoError("");
+    setMessage(null);
+    try {
+      await onUndo(lastLinked.id, lastLinked.generation);
+      setLastLinked(null);
+      setMessage("connect.undone");
+      onChanged();
+    } catch (reason) {
+      if (reason instanceof ApiError && (reason.status === 409 || reason.status === 404)) {
+        setLastLinked(null);
+        setMessage("connect.stale");
+        onChanged();
+      } else {
+        setUndoError(reason instanceof Error ? reason.message : t("common.requestFailed"));
+      }
+    } finally {
+      busyRef.current = false;
+      setUndoBusy(false);
+    }
+  };
 
   return (
+    <div>
+      {available.length === 0 ? (
+        <div className="card-form">
+          <h3>{title}</h3>
+          <p className="empty">{emptyMessage}</p>
+        </div>
+      ) : (
     <CreateForm
       title={title}
       hint={hint}
       submitLabel={submitLabel}
       onDone={onChanged}
+      showSuccess={false}
+      disabled={undoBusy}
       onSubmit={async () => {
-        const message = await onSubmit(selected, role);
-        setSelected("");
-        return message;
+        if (busyRef.current || !available.some(item => item.value === selected)) {
+          throw new Error(t("choice.pickFromList"));
+        }
+        busyRef.current = true;
+        setLinkBusy(true);
+        setUndoError("");
+        setMessage(null);
+        try {
+          const option = available.find(item => item.value === selected);
+          const confirmation = await onSubmit(selected, role);
+          // Read the latest *started* request after the POST resolves. Any
+          // snapshot from that request or earlier may predate this mutation.
+          setLastLinked({
+            id: selected,
+            label: option?.selectedLabel ?? option?.label ?? selected,
+            referenceName: option?.referenceName,
+            generation: confirmation.generation,
+            revision: latestDetailRequest(),
+          });
+          setMessage(successKey);
+          setSelected("");
+          return t(successKey);
+        } finally {
+          busyRef.current = false;
+          setLinkBusy(false);
+        }
       }}
     >
       <SearchSelect
@@ -1001,7 +1143,7 @@ function LinkForm({
         value={selected}
         onChange={setSelected}
         placeholder={optionPlaceholder}
-        options={choices.map((item) => ({ id: item.value, label: item.label }))}
+        options={available.map((item) => ({ id: item.value, label: item.label, selectedLabel: item.selectedLabel }))}
         required
       />
       {roles && (
@@ -1019,6 +1161,16 @@ function LinkForm({
         </Select>
       )}
     </CreateForm>
+      )}
+        <div className="form-footer">
+          <span className={message === "connect.stale" ? "form-error" : "form-ok"} role="status">{message ? t(message) : ""}</span>
+          {canUndo && (
+            <button type="button" className="secondary" disabled={undoBusy || linkBusy}
+              onClick={() => void undo()}>{t("connect.undo")}: {lastLinked.referenceName ? referenceTypeName(lastLinked.referenceName, getLang()) : lastLinked.label}</button>
+          )}
+          <span className="form-error" role="alert">{undoError}</span>
+        </div>
+    </div>
   );
 }
 

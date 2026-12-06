@@ -7,6 +7,7 @@
  */
 import { KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useT } from "./i18n";
+import { FieldLabel } from "./form";
 
 /** Lower-cases and strips diacritics, so "sabac" finds "Šabac". */
 export function fold(text: string): string {
@@ -18,7 +19,7 @@ export function fold(text: string): string {
 }
 
 /** A value that can be chosen: a record id, or for the city its name. */
-export type Choice = { id: number | string; label: string };
+export type Choice = { id: number | string; label: string; selectedLabel?: string };
 
 /** Every option matching the query, ranked: whole-label prefixes first, then word prefixes, then anywhere. */
 export function suggest<T extends Choice>(options: T[], query: string): T[] {
@@ -82,7 +83,8 @@ export function SearchSelect({
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  const selectedLabel = options.find((item) => String(item.id) === value)?.label ?? "";
+  const selected = options.find((item) => String(item.id) === value);
+  const selectedLabel = selected?.selectedLabel ?? selected?.label ?? "";
 
   const [text, setText] = useState(selectedLabel);
   const [open, setOpen] = useState(false);
@@ -110,7 +112,9 @@ export function SearchSelect({
         ? t("choice.pickFromList")
         : required && empty && !value
           ? t("choice.noneToPick")
-          : "",
+          : required && !value
+            ? t("common.requiredField")
+            : "",
     );
   }, [text, value, required, empty, t]);
 
@@ -121,7 +125,7 @@ export function SearchSelect({
   }, [active, open]);
 
   const choose = (item: Choice) => {
-    setText(item.label);
+    setText(item.selectedLabel ?? item.label);
     setOpen(false);
     onChange(String(item.id));
   };
@@ -163,12 +167,13 @@ export function SearchSelect({
 
   return (
     <label className="combo">
-      <span>{label}</span>
+      <FieldLabel label={label} required={required} />
       <div className="combo-field">
         <input
           ref={field}
           type="text"
           role="combobox"
+          aria-label={label}
           aria-expanded={showList}
           aria-controls={listId}
           aria-autocomplete="list"

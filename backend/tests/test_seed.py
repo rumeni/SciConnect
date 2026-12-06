@@ -4,11 +4,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import seed as seed_module
 from app.modules.catalog.models import (
+    AnalysisType,
     Institution,
+    InstitutionAnalysis,
     InstitutionAnalysisResearcher,
     InstitutionInstrument,
     InstrumentCatalogEntry,
     InstrumentType,
+    Microorganism,
     Researcher,
 )
 from app.seed import INSTITUTIONS, cleanup_demo, is_empty, reset_catalog, seed_catalog
@@ -214,3 +217,31 @@ def test_cleanup_still_recognizes_old_demo_orcids(db: Session):
             person.orcid = f"0000-0002-{serial:04d}-0000"
     db.flush()
     assert cleanup_demo(db)["counts"]["institutions"] == len(INSTITUTIONS)
+
+
+def test_unused_reference_cleanup_preserves_real_and_used_records(db: Session):
+    seed_catalog(db)
+    real = Institution(name="Real lab", slug="real-lab", city="Nis", country="Serbia")
+    db.add(real)
+    db.flush()
+    kind = db.scalar(select(InstrumentType).order_by(InstrumentType.id))
+    analysis_type = db.scalar(select(AnalysisType).order_by(AnalysisType.id))
+    db.add(InstitutionInstrument(institution_id=real.id, instrument_type_id=kind.id))
+    db.add(InstitutionAnalysis(institution_id=real.id, analysis_type_id=analysis_type.id))
+    db.add(InstrumentType(name="Curated type"))
+    organism = db.scalar(select(Microorganism).order_by(Microorganism.id))
+    organism.description = "Verified by researcher"
+    db.flush()
+    preview = cleanup_demo(db, unused_reference_data=True)
+    assert preview["counts"]["instrument_types"] > 0
+    assert preview["counts"]["analysis_types"] > 0
+    assert preview["counts"]["microorganisms"] > 0
+    assert _count(db, Institution) == len(INSTITUTIONS) + 1
+    cleanup_demo(db, dry_run=False, unused_reference_data=True, expected_report=preview)
+    assert _count(db, Institution) == 1
+    assert db.get(InstrumentType, kind.id) is not None
+    assert db.get(AnalysisType, analysis_type.id) is not None
+    assert db.get(Microorganism, organism.id) is not None
+    assert _count(db, InstrumentType) == 2
+    assert _count(db, AnalysisType) == 1
+    assert _count(db, Microorganism) == 1

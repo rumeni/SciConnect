@@ -449,6 +449,7 @@ class AnalysisResearcherLinkCreate(BaseModel):
 
 
 class LinkAck(BaseModel):
+    generation: str
     institution_analysis_id: int
     linked_id: int
     detail: str

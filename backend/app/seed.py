@@ -1013,9 +1013,11 @@ def _unchanged_demo(institution: Institution, spec: dict, orcids: dict) -> bool:
 
 def cleanup_demo(
     db: Session, *, dry_run: bool = True, include_reference_data: bool = False,
-    expected_report: dict | None = None,
+    expected_report: dict | None = None, unused_reference_data: bool = False,
 ) -> dict:
-    """Remove unchanged demo rows; full reference cleanup requires an exact seed snapshot."""
+    """Remove unchanged demo rows, optionally including unused exact seed references."""
+    if include_reference_data and unused_reference_data:
+        raise ValueError("Choose only one reference cleanup mode.")
     if not dry_run and db.get_bind().dialect.name == "postgresql":
         # Freeze writes during verification and deletion, never while prompting.
         db.execute(text("LOCK TABLE " + ", ".join(sorted(
@@ -1104,6 +1106,42 @@ def cleanup_demo(
             raise ValueError("Full demo cleanup refused: catalog differs from the seed snapshot.")
         counts.update(instrument_types=len(INSTRUMENT_TYPES), analysis_types=len(ANALYSIS_TYPES),
                       microorganisms=len(MICROORGANISMS), instrument_catalog=len(actual_entries))
+    unused_types = []
+    unused_analyses = []
+    unused_organisms = []
+    if unused_reference_data:
+        surviving_units = list(db.scalars(select(InstitutionInstrument).where(
+            InstitutionInstrument.institution_id.not_in(matched_ids)
+        )))
+        surviving_analyses = list(db.scalars(select(InstitutionAnalysis).where(
+            InstitutionAnalysis.institution_id.not_in(matched_ids)
+        )))
+        obsolete_ids = {(entry.instrument_type_id, entry.manufacturer, entry.model)
+                        for entry in obsolete}
+        used_types = {unit.instrument_type_id for unit in surviving_units} | {
+            entry.instrument_type_id for entry, _ in catalog_rows
+            if (entry.instrument_type_id, entry.manufacturer, entry.model) not in obsolete_ids
+        }
+        used_analyses = {analysis.analysis_type_id for analysis in surviving_analyses}
+        surviving_analysis_ids = {analysis.id for analysis in surviving_analyses}
+        used_organisms = set(db.scalars(select(InstitutionAnalysisTarget.microorganism_id).where(
+            InstitutionAnalysisTarget.institution_analysis_id.in_(surviving_analysis_ids)
+        )))
+        unused_types = [
+            row for row in db.scalars(select(InstrumentType))
+            if row.id not in used_types and (row.name, row.description) in INSTRUMENT_TYPES
+        ]
+        unused_analyses = [
+            row for row in db.scalars(select(AnalysisType))
+            if row.id not in used_analyses and (row.name, row.description) in ANALYSIS_TYPES
+        ]
+        unused_organisms = [
+            row for row in db.scalars(select(Microorganism))
+            if row.id not in used_organisms and row.description is None
+            and (row.scientific_name, row.common_name) in MICROORGANISMS
+        ]
+        counts.update(instrument_types=len(unused_types), analysis_types=len(unused_analyses),
+                      microorganisms=len(unused_organisms))
     report = {
         "counts": counts,
         "catalog_entries": sorted((r.instrument_type_id, r.manufacturer, r.model)
@@ -1113,6 +1151,13 @@ def cleanup_demo(
         "shared_reference_data": ("remove verified seed snapshot" if include_reference_data
                                   else "shared types retained; unused demo suggestions removed"),
     }
+    if unused_reference_data:
+        report["shared_reference_data"] = "remove unused exact seed references"
+        report["unused_reference_candidates"] = {
+            "instrument_types": sorted((row.id, row.name) for row in unused_types),
+            "analysis_types": sorted((row.id, row.name) for row in unused_analyses),
+            "microorganisms": sorted((row.id, row.scientific_name) for row in unused_organisms),
+        }
     if expected_report is not None and report != expected_report:
         raise ValueError("Catalog changed after preview; rerun the dry run before deleting.")
     if not dry_run:
@@ -1123,6 +1168,9 @@ def cleanup_demo(
                 db.delete(row)
             for entry in obsolete:
                 db.delete(entry)
+            db.flush()
+            for row in [*unused_types, *unused_analyses, *unused_organisms]:
+                db.delete(row)
             db.flush()
     return report
 
@@ -1141,8 +1189,14 @@ def main(argv: list[str] | None = None) -> None:
         "--include-reference-data", action="store_true",
         help="Clear reference records only if the entire catalog matches the demo snapshot.",
     )
+    parser.add_argument(
+        "--unused-reference-data", action="store_true",
+        help="Also remove exact seed reference rows unused by surviving records.",
+    )
     parser.add_argument("--backup-verified", action="store_true", help="Confirm a verified backup.")
     args = parser.parse_args(argv)
+    if args.include_reference_data and args.unused_reference_data:
+        parser.error("Choose only one reference cleanup mode.")
     if args.demo_only:
         if args.reset:
             parser.error("--demo-only and --reset cannot be combined")
@@ -1150,7 +1204,8 @@ def main(argv: list[str] | None = None) -> None:
             url = db.get_bind().url
             target = f"{url.host or 'local'}/{url.database or 'memory'}"
             print(f"Target database: {target}")
-            preview = cleanup_demo(db, include_reference_data=args.include_reference_data)
+            preview = cleanup_demo(db, include_reference_data=args.include_reference_data,
+                                   unused_reference_data=args.unused_reference_data)
             print(preview)
             db.rollback()  # Release preview locks before asking the operator.
             if args.dry_run:
@@ -1165,13 +1220,15 @@ def main(argv: list[str] | None = None) -> None:
                 parser.error("Confirmation did not match.")
             try:
                 print(cleanup_demo(db, dry_run=False, expected_report=preview,
-                                   include_reference_data=args.include_reference_data))
+                                   include_reference_data=args.include_reference_data,
+                                   unused_reference_data=args.unused_reference_data))
                 db.commit()
             except ValueError as error:
                 db.rollback()
                 parser.error(str(error))
         return
-    if args.dry_run or args.backup_verified or args.include_reference_data:
+    if (args.dry_run or args.backup_verified or args.include_reference_data
+            or args.unused_reference_data):
         parser.error("Cleanup flags require --demo-only")
     print(seed(reset=args.reset))
 

@@ -1,5 +1,10 @@
-import { FormEvent, ReactNode, useId, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useT } from "./i18n";
+
+/** The asterisk is visual; native required semantics are exposed by the input. */
+export function FieldLabel({label, required}: {label: string; required: boolean}) {
+  return <span>{label}{required && <span aria-hidden="true" style={{color: "#d32f2f"}}> *</span>}</span>;
+}
 
 export function Select({
   label,
@@ -23,14 +28,26 @@ export function Select({
   disabled?: boolean;
 }) {
   const t = useT();
+  const field = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    field.current?.setCustomValidity(required && !value.trim() ? t("common.requiredField") : "");
+  }, [required, value, t]);
   return (
     <label>
-      <span>{label}</span>
+      <FieldLabel label={label} required={required} />
       <select
+        ref={field}
+        aria-label={label}
         value={value}
         required={required}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
+        onInvalid={(event) => {
+          if (required && !event.currentTarget.value.trim()) event.currentTarget.setCustomValidity(t("common.requiredField"));
+        }}
+        onChange={(event) => {
+          event.currentTarget.setCustomValidity("");
+          onChange(event.target.value);
+        }}
       >
         {placeholder !== null && (
           <option value="">{placeholder ?? t("common.any")}</option>
@@ -66,10 +83,17 @@ export function Input({
   suggestions?: string[];
 }) {
   const listId = useId();
+  const t = useT();
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    field.current?.setCustomValidity(required && !value.trim() ? t("common.requiredField") : "");
+  }, [required, value, t]);
   return (
     <label>
-      <span>{label}</span>
+      <FieldLabel label={label} required={required} />
       <input
+        ref={field}
+        aria-label={label}
         list={suggestions ? listId : undefined}
         type={type}
         value={value}
@@ -78,7 +102,13 @@ export function Input({
         min={min}
         max={max}
         step={step}
-        onChange={(event) => onChange(event.target.value)}
+        onInvalid={(event) => {
+          if (required && !event.currentTarget.value.trim()) event.currentTarget.setCustomValidity(t("common.requiredField"));
+        }}
+        onChange={(event) => {
+          event.currentTarget.setCustomValidity("");
+          onChange(event.target.value);
+        }}
       />
       {suggestions && <datalist id={listId}>{suggestions.map(value => <option key={value} value={value} />)}</datalist>}
     </label>
@@ -97,6 +127,8 @@ export function CreateForm({
   onDone,
   children,
   actions,
+  showSuccess = true,
+  disabled = false,
 }: {
   title: string;
   hint?: string;
@@ -106,6 +138,8 @@ export function CreateForm({
   children: ReactNode;
   /** Further buttons shown beside the submit button, such as a cancel. */
   actions?: ReactNode;
+  showSuccess?: boolean;
+  disabled?: boolean;
 }) {
   const t = useT();
   const [status, setStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
@@ -113,6 +147,7 @@ export function CreateForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || disabled) return;
     setBusy(true);
     setStatus(null);
     try {
@@ -135,15 +170,12 @@ export function CreateForm({
       {hint && <p className="form-hint">{hint}</p>}
       <div className="form-grid">{children}</div>
       <div className="form-footer">
-        <button className="primary" type="submit" disabled={busy}>
+        <button className="primary" type="submit" disabled={busy || disabled}>
           {busy ? t("common.saving") : submitLabel}
         </button>
         {actions}
-        {status && (
-          <span className={status.kind === "ok" ? "form-ok" : "form-error"}>
-            {status.message}
-          </span>
-        )}
+        {showSuccess && <span role="status" className="form-ok">{status?.kind === "ok" ? status.message : ""}</span>}
+        <span role="alert" className="form-error">{status?.kind === "error" ? status.message : ""}</span>
       </div>
     </form>
   );

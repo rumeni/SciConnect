@@ -8,7 +8,8 @@ import {
   useState,
 } from "react";
 import { Highlight, suggest, type Choice } from "./choices";
-import { useT, type MessageKey, type Translate } from "./i18n";
+import { getLang, useT, type MessageKey, type Translate } from "./i18n";
+import { referenceTypeLabel, referenceTypeName } from "./instrumentReference";
 import type {
   EntityRef,
   CapabilityResult,
@@ -102,7 +103,7 @@ export function SearchView({
           value={filters.instrument_type_ids}
           onChange={(value) => onFilterChange("instrument_type_ids", value)}
           onOpen={onOpen}
-          options={options.instrument_types}
+          options={options.instrument_types.map(item => ({ ...item, label: referenceTypeLabel(item.label, getLang()), selectedLabel: referenceTypeName(item.label, getLang()) }))}
         />
         <FilterSelect
           label={t("search.analysis")}
@@ -220,7 +221,8 @@ function FilterSelect({
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const empty = options.length === 0 && !value;
-  const selectedLabel = options.find((item) => String(item.id) === value)?.label ?? "";
+  const selected = options.find((item) => String(item.id) === value);
+  const selectedLabel = selected?.selectedLabel ?? selected?.label ?? "";
 
   const [text, setText] = useState(selectedLabel);
   const [open, setOpen] = useState(false);
@@ -244,7 +246,7 @@ function FilterSelect({
   }, [active, open]);
 
   const choose = (item: Choice) => {
-    setText(item.label);
+    setText(item.selectedLabel ?? item.label);
     setOpen(false);
     onChange(String(item.id));
   };
@@ -288,6 +290,7 @@ function FilterSelect({
         <input
           type="text"
           role="combobox"
+          aria-label={label}
           aria-expanded={showList}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -440,7 +443,7 @@ function matchReasons(result: CapabilityResult, applied: Filters): Reason[] {
       if (item.instrument_type_id !== instrumentType) continue;
       reasons.push({
         key: `i${item.id}`,
-        label: item.display_name || item.type_name,
+        label: item.display_name || referenceTypeLabel(item.type_name, getLang()),
         entity: { kind: "instrument", id: item.id },
       });
     }
@@ -624,7 +627,7 @@ function ResultCard({
                     className="chip"
                     onClick={() => onOpen({ kind: "instrument", id: item.id })}
                   >
-                    {item.display_name || item.type_name}
+                    {item.display_name || referenceTypeLabel(item.type_name, getLang())}
                   </button>
                 ))}
               </div>

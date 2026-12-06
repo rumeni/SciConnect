@@ -1,3 +1,4 @@
+import { instrumentModelLabel, referenceTypeLabel } from "./instrumentReference";
 import { orcidHref } from "./orcid";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
@@ -11,7 +12,7 @@ import {
   ResearcherForm,
   statusLabel,
 } from "./EntityForms";
-import { useT, type MessageKey, type Translate } from "./i18n";
+import { getLang, useT, type MessageKey, type Translate } from "./i18n";
 import { LocationMap } from "./LocationMap";
 import { useDialog } from "./useDialog";
 import type {
@@ -124,6 +125,11 @@ export function DetailPanel({
   const [notice, setNotice] = useState<Notice | null>(null);
   // Bumped after a removal so the panel shows the record as it now stands.
   const [version, setVersion] = useState(0);
+  // Sequence of request starts, not completions: a response started before a
+  // write cannot authoritatively reconcile that write, even if it finishes later.
+  const detailRequest = useRef(0);
+  const [detailRevision, setDetailRevision] = useState(0);
+  const latestDetailRequest = () => detailRequest.current;
   const panel = useRef<HTMLElement>(null);
   // Something was typed into the open form and not saved yet.
   const dirty = useRef(false);
@@ -152,11 +158,15 @@ export function DetailPanel({
   useEffect(() => {
     if (!current) return;
     let active = true;
+    const requestId = ++detailRequest.current;
     setError("");
     api
       .detail(current)
       .then((result) => {
-        if (active) setDetail(result);
+        if (active) {
+          setDetail(result);
+          setDetailRevision(requestId);
+        }
       })
       .catch((reason: unknown) => {
         if (active) setError(reason instanceof Error ? reason.message : t("detail.couldNotLoad"));
@@ -502,7 +512,7 @@ export function DetailPanel({
 
             {canEdit && shown.kind === "microorganism" && (
               <MicroorganismLinks key={shown.data.id} organismId={shown.data.id}
-                linked={shown.data.analyses.map(a => a.id)} catalogs={catalogs} onLinked={reload} />
+                linked={shown.data.analyses.map(a => a.id)} catalogs={catalogs} onLinked={reload} detailRevision={detailRevision} latestDetailRequest={latestDetailRequest} />
             )}
             {canEdit && shown.kind === "analysis" && (
               <section className="detail-section">
@@ -519,6 +529,8 @@ export function DetailPanel({
                   }}
                   catalogs={catalogs}
                   onLinked={reload}
+                  detailRevision={detailRevision}
+                  latestDetailRequest={latestDetailRequest}
                 />
               </section>
             )}
@@ -747,14 +759,14 @@ function RowRemoval({ removal, onDone }: { removal: Removal; onDone: () => void 
   );
 }
 
-const instrumentLabel = (item: InstrumentRef) => item.display_name || item.type_name;
+const instrumentLabel = (item: InstrumentRef) => item.display_name || referenceTypeLabel(item.type_name, getLang());
 const analysisLabel = (item: AnalysisRef) => item.public_name || item.type_name;
 
 const instrumentItem = (item: InstrumentRef, remove?: Removal): LinkItem => ({
   ref: { kind: "instrument", id: item.id },
   label: instrumentLabel(item),
   
-  note: [item.manufacturer, item.model].filter(Boolean).join(" ") || item.status,
+  note: instrumentModelLabel(item.manufacturer, item.model) || item.status,
   remove,
 });
 
@@ -932,11 +944,11 @@ function describe(detail: EntityDetail, t: Translate): Content {
       const item = detail.data;
       return {
         eyebrow: t("kind.instrument"),
-        title: item.display_name || item.instrument_type.name,
+        title: item.display_name || referenceTypeLabel(item.instrument_type.name, getLang()),
         subtitle: item.access_notes ?? undefined,
         status: item.status,
         facts: [
-          ...fact(t("detail.fact.type"), item.instrument_type.name),
+          ...fact(t("detail.fact.type"), referenceTypeLabel(item.instrument_type.name, getLang())),
           ...fact(t("detail.fact.manufacturer"), item.manufacturer),
           ...fact(t("detail.fact.model"), item.model),
         ],
@@ -952,7 +964,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
             items: [
               {
                 ref: { kind: "instrument-type", id: item.instrument_type.id },
-                label: item.instrument_type.name,
+                label: referenceTypeLabel(item.instrument_type.name, getLang()),
                 note: item.instrument_type.description ?? undefined,
               },
             ],
@@ -1049,7 +1061,7 @@ function describe(detail: EntityDetail, t: Translate): Content {
       const item = detail.data;
       return {
         eyebrow: t("kind.instrument-type"),
-        title: item.name,
+        title: referenceTypeLabel(item.name, getLang()),
         subtitle: item.description ?? undefined,
         facts: [],
         sections: [
